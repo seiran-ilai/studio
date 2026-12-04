@@ -9,6 +9,13 @@ const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 
 const PRESETS = { "9:16": [1080, 1920], "1:1": [1080, 1080], "16:9": [1920, 1080] };
+// 輸出畫質:以 1080 為基準放大畫布再編碼(預覽仍用 1080,不影響操作速度)
+const QUALITY = {
+  std: { label: "標準",   scale: 1,     bitrate: 12e6, tag: "1080p" },
+  hq:  { label: "高畫質", scale: 4 / 3, bitrate: 24e6, tag: "1440p" },
+  uhd: { label: "4K",     scale: 2,     bitrate: 45e6, tag: "4K" }
+};
+const QUALITY_ORDER = ["uhd", "hq", "std"];
 const UI_KEY = "gacha-ui-scale";     // 只記介面縮放偏好,演出資料一律走 JSON 存讀檔
 const MAX_SIDE = 2048;               // 超大圖上傳時等比縮到長邊這個值
 
@@ -53,7 +60,7 @@ const S = {
   theme: "star",
   text: { font: "sans" },
 
-  export: { fps: 30 }
+  export: { fps: 30, quality: "std" }
 };
 
 // 台詞 / 卡名 / 一覽標題用的字體(最多 5 個,UI 只放這些)
@@ -1903,6 +1910,7 @@ function applyPreset(v){
   const p = PRESETS[v] || PRESETS["9:16"];
   S.canvas.preset = v; S.canvas.w = p[0]; S.canvas.h = p[1];
   cv.width = p[0]; cv.height = p[1];
+  if($("#qualityHint")) refreshQualityHint();
   dirty = true;
 }
 $("#presetSeg").onclick = e => {
@@ -1910,6 +1918,15 @@ $("#presetSeg").onclick = e => {
   segPick($("#presetSeg"), b.dataset.v, applyPreset);
 };
 $("#fps").addEventListener("change", e => S.export.fps = +e.target.value);
+$("#qualitySeg").onclick = e => {
+  const b = e.target.closest("button"); if(!b) return;
+  segPick($("#qualitySeg"), b.dataset.v, v => { S.export.quality = v; refreshQualityHint(); });
+};
+function refreshQualityHint(){
+  const q = QUALITY[S.export.quality] || QUALITY.std;
+  const w = Math.round(S.canvas.w * q.scale / 2) * 2, h = Math.round(S.canvas.h * q.scale / 2) * 2;
+  $("#qualityHint").textContent = "輸出 " + w + "×" + h + (q.scale > 1 ? ",檔案較大、輸出較久" : "") + (canEncode() ? "" : "(此瀏覽器只能輸出標準畫質)");
+}
 $("#bgTypeSeg").onclick = e => {
   const b = e.target.closest("button"); if(!b) return;
   segPick($("#bgTypeSeg"), b.dataset.v, v => {
@@ -2046,10 +2063,10 @@ $("#btnShot").onclick = () => {
 /* 輸出影片:優先用 WebCodecs 逐格編碼成 MP4(不管電腦快慢,每一格都會完整輸出、不會卡格);
    瀏覽器不支援時才退回 MediaRecorder 即時錄製 */
 function canEncode(){ return !!(window.VideoEncoder && window.VideoFrame && window.Mp4Muxer); }
-async function pickAvc(w, h, fps){
-  const codecs = ["avc1.640033", "avc1.64002A", "avc1.640028", "avc1.4D0033", "avc1.42E034"];
+async function pickAvc(w, h, fps, bitrate){
+  const codecs = ["avc1.640034", "avc1.640033", "avc1.64002A", "avc1.640028", "avc1.4D0033", "avc1.42E034"];
   for(const codec of codecs){
-    const cfg = { codec, width: w, height: h, bitrate: 12e6, framerate: fps };
+    const cfg = { codec, width: w, height: h, bitrate: bitrate || 12e6, framerate: fps };
     try{ const r = await VideoEncoder.isConfigSupported(cfg); if(r.supported) return cfg; }catch(err){}
   }
   return null;
@@ -2063,9 +2080,19 @@ function setRecUI(on){
   if(!on) $("#recProgress").querySelector("i").style.width = "0%";
 }
 async function encodeMp4(){
-  const W = S.canvas.w, H = S.canvas.h, fps = S.export.fps;
-  const cfg = await pickAvc(W, H, fps);
+  const baseW = S.canvas.w, baseH = S.canvas.h, fps = S.export.fps;
+  // 選的畫質這台電腦編不了(例如 4K),就自動往下降一級
+  let qKey = S.export.quality, cfg = null, W = baseW, H = baseH;
+  for(const k of QUALITY_ORDER.slice(QUALITY_ORDER.indexOf(qKey))){
+    const q = QUALITY[k];
+    W = Math.round(baseW * q.scale / 2) * 2; H = Math.round(baseH * q.scale / 2) * 2;
+    cfg = await pickAvc(W, H, fps, q.bitrate);
+    if(cfg){ qKey = k; break; }
+  }
   if(!cfg) return false;
+  if(qKey !== S.export.quality) status("這台電腦不支援 " + QUALITY[S.export.quality].tag + ",改用 " + QUALITY[qKey].tag + " 輸出");
+  // 輸出期間把畫布放大到目標解析度,結束後還原
+  S.canvas.w = W; S.canvas.h = H; cv.width = W; cv.height = H;
   setRecUI(true);
   playing = false; syncPlayBtn();
   const muxer = new Mp4Muxer.Muxer({
@@ -2095,12 +2122,13 @@ async function encodeMp4(){
   }
   if(!failed) await enc.flush();
   enc.close();
+  S.canvas.w = baseW; S.canvas.h = baseH; cv.width = baseW; cv.height = baseH;
   setRecUI(false);
   dirty = true;
   if(failed){ status("MP4 編碼失敗,改用即時錄製"); return false; }
   muxer.finalize();
-  download("gacha-" + Date.now() + ".mp4", new Blob([muxer.target.buffer], { type: "video/mp4" }));
-  status("已輸出 MP4");
+  download("gacha-" + QUALITY[qKey].tag + "-" + Date.now() + ".mp4", new Blob([muxer.target.buffer], { type: "video/mp4" }));
+  status("已輸出 MP4(" + W + "×" + H + ")");
   return true;
 }
 $("#btnRecord").onclick = async () => {
@@ -2178,7 +2206,7 @@ function serialize(withImages){
     flow: JSON.parse(JSON.stringify(S.flow)),
     theme: S.theme,
     text: { font: S.text.font },
-    export: { fps: S.export.fps }
+    export: { fps: S.export.fps, quality: S.export.quality }
   };
 }
 async function deserialize(o){
@@ -2218,6 +2246,7 @@ async function deserialize(o){
     applyPace(PACE[o.flow.pace] ? o.flow.pace : "std");
   }
   if(o.export && o.export.fps) S.export.fps = o.export.fps;
+  S.export.quality = o.export && QUALITY[o.export.quality] ? o.export.quality : "std";
   S.text.font = o.text && FONTS[o.text.font] ? o.text.font : "serif";
   S.theme = THEMES[o.theme] ? o.theme : "star";   // 舊檔原本是明體
   syncInputs(); renderCards(); renderSeq(); rebuild();
@@ -2265,6 +2294,8 @@ $("#uiSeg").onclick = e => {
 function syncInputs(){
   segPick($("#presetSeg"), S.canvas.preset);
   $("#fps").value = String(S.export.fps);
+  segPick($("#qualitySeg"), S.export.quality);
+  refreshQualityHint();
   segPick($("#bgTypeSeg"), S.bg.type);
   $("#bgColorField").hidden = true;
   $("#bgImgField").hidden = S.bg.type !== "image";
