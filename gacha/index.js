@@ -79,13 +79,13 @@ const THEMES = {
   },
   gold: {
     label: "白金光輝", light: true,
-    bgStops: ["#FFFAEC", "#EDD6A0", "#9C7536"],
-    aether: "#E2A93A", aetherGlow: "#FFF1C9",
+    bgStops: ["#FFFEFA", "#F8F2E6", "#E9DDC6"],
+    aether: "#C9A04E", aetherGlow: "#FFF6DE",
     cardBack: ["#FFFDF6", "#F5E9CC", "#E6D2A2"],
     ink: "#3B2E12", sub: "#A57F33", shadow: "rgba(255,250,235,.9)",
     panel: "rgba(255,251,240,.86)", panelLine: "rgba(190,150,70,.45)", pill: "rgba(255,251,240,.85)",
     dim: "rgba(255,248,232,.58)", white: [255, 252, 240],
-    vignette: v => "rgba(120,80,25," + v * .55 + ")"
+    vignette: v => "rgba(150,118,64," + v * .32 + ")"
   }
 };
 function TH(){ return THEMES[S.theme] || THEMES.star; }
@@ -374,36 +374,180 @@ function drawThemeBg(W, H){
   th.bgStops.forEach((c, k) => g.addColorStop(k / (th.bgStops.length - 1), c));
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   if(!th.light){
+    // 星辰:極淡星雲 + 細小清晰的星點 + 幾組星座細線,不用大光暈
     ctx.save(); ctx.globalCompositeOperation = "lighter";
-    glowBlob(W * .22, H * .28, R * .42, "rgba(70,60,160,.16)", "rgba(40,30,110,.06)");
-    glowBlob(W * .8, H * .7, R * .45, "rgba(40,110,170,.14)", "rgba(20,60,120,.05)");
-    for(let i = 0; i < 170; i++){
+    glowBlob(W * .25, H * .3, R * .45, "rgba(80,70,170,.08)", "rgba(40,30,110,.03)");
+    glowBlob(W * .78, H * .72, R * .45, "rgba(40,110,170,.07)", "rgba(20,60,120,.025)");
+    for(let i = 0; i < 220; i++){
       const x = hash01(i, 61) * W, y = hash01(i, 62) * H;
-      const tw = .45 + .55 * Math.sin(t * (1 + hash01(i, 63) * 2.5) + i);
-      const a = (.25 + hash01(i, 64) * .75) * tw;
-      const r = s * (.0012 + Math.pow(hash01(i, 65), 3) * .004);
-      ctx.fillStyle = "rgba(220,232,255," + a + ")";
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      if(r > s * .0035) glowBlob(x, y, r * 6, "rgba(200,220,255," + a * .5 + ")", "rgba(150,180,255," + a * .12 + ")");
+      const tw = .55 + .45 * Math.sin(t * (.6 + hash01(i, 63) * 1.6) + i);
+      const a = (.18 + Math.pow(hash01(i, 64), 2) * .8) * tw;
+      ctx.fillStyle = "rgba(225,235,255," + a + ")";
+      ctx.beginPath(); ctx.arc(x, y, s * (.0008 + Math.pow(hash01(i, 65), 4) * .0026), 0, Math.PI * 2); ctx.fill();
+    }
+    // 星座:每組 4~5 顆用細線相連
+    for(let c = 0; c < 4; c++){
+      const ox = hash01(c, 66) * W * .8 + W * .1, oy = hash01(c, 67) * H * .8 + H * .1;
+      const pts = [];
+      for(let k = 0; k < 5; k++) pts.push([ox + (hash01(c * 9 + k, 68) - .5) * s * .32, oy + (hash01(c * 9 + k, 69) - .5) * s * .32]);
+      const ca = .16 + .06 * Math.sin(t * .5 + c);
+      ctx.strokeStyle = "rgba(206,220,255," + ca + ")"; ctx.lineWidth = hair(s) * .8;
+      ctx.beginPath(); pts.forEach((pt, k) => k ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1])); ctx.stroke();
+      pts.forEach(pt => { twinkle(pt[0], pt[1], s * .006, ca * 3); });
     }
     ctx.restore();
-  } else {
-    ctx.save(); ctx.translate(W / 2, H * .45); ctx.rotate(t * .05);
-    for(let i = 0; i < 16; i++){
-      ctx.save(); ctx.rotate(i * Math.PI / 8);
-      const gg = ctx.createLinearGradient(0, 0, R, 0);
-      gg.addColorStop(0, "rgba(255,255,255,.32)"); gg.addColorStop(1, "rgba(255,240,200,0)");
-      ctx.fillStyle = gg;
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(R, -R * .08); ctx.lineTo(R, R * .08); ctx.closePath(); ctx.fill();
+    luxeFrame(W, H, t);
+  } else luxeBg(W, H, t);
+}
+
+/* ═══════════ 精緻路線(兩個主題共用):細線、留白、清晰的小光點 ═══════════ */
+const LUXE_GOLD = "#B8924A";
+// 細線 / 金粉的顏色:白金 = 香檳金,星辰 = 月光銀藍
+function lineA(a){ return TH().light ? "rgba(184,146,74," + a + ")" : "rgba(206,220,255," + a + ")"; }
+function hair(s){ return Math.max(1, s * .0022); }
+function luxeBg(W, H, t){
+  const s = Math.min(W, H);
+  // 中央極淡的同心細圓 + 緩轉虛線圈
+  ctx.save(); ctx.translate(W / 2, H * .45);
+  ctx.strokeStyle = lineA(.16); ctx.lineWidth = hair(s);
+  [.32, .46, .62].forEach(k => { ctx.beginPath(); ctx.arc(0, 0, s * k, 0, Math.PI * 2); ctx.stroke(); });
+  ctx.rotate(t * .04);
+  ctx.setLineDash([s * .004, s * .018]);
+  ctx.strokeStyle = lineA(.28);
+  ctx.beginPath(); ctx.arc(0, 0, s * .54, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+  luxeFrame(W, H, t);
+  // 緩慢飄落的金粉(清晰小點,不暈開)
+  goldDust(W, H, t, 70, .8);
+}
+/* 裝飾藝術風的雙線內框 + 四角菱形 + 上下細線飾 */
+function luxeFrame(W, H, t){
+  const s = Math.min(W, H);
+  const m = s * .045, m2 = m + s * .012;
+  ctx.strokeStyle = lineA(.55); ctx.lineWidth = hair(s);
+  ctx.strokeRect(m, m, W - m * 2, H - m * 2);
+  ctx.strokeStyle = lineA(.3);
+  ctx.strokeRect(m2, m2, W - m2 * 2, H - m2 * 2);
+  [[m, m], [W - m, m], [m, H - m], [W - m, H - m]].forEach(c => {
+    ctx.save(); ctx.translate(c[0], c[1]); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = TH().light ? "#FFFDF7" : "#0A0D20"; ctx.fillRect(-s * .012, -s * .012, s * .024, s * .024);
+    ctx.strokeStyle = lineA(.8); ctx.strokeRect(-s * .012, -s * .012, s * .024, s * .024);
+    ctx.fillStyle = lineA(.8); ctx.fillRect(-s * .004, -s * .004, s * .008, s * .008);
+    ctx.restore();
+  });
+  // 上下中央的細線飾
+  [m, H - m].forEach(y => {
+    const g = ctx.createLinearGradient(W * .3, 0, W * .7, 0);
+    g.addColorStop(0, lineA(0)); g.addColorStop(.5, lineA(.9)); g.addColorStop(1, lineA(0));
+    ctx.fillStyle = g; ctx.fillRect(W * .3, y - s * .003, W * .4, s * .006);
+  });
+}
+function twinkle(x, y, r, a){
+  ctx.fillStyle = lineA(a);
+  ctx.beginPath();
+  ctx.moveTo(x, y - r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.quadraticCurveTo(x, y, x, y + r);
+  ctx.quadraticCurveTo(x, y, x - r, y); ctx.quadraticCurveTo(x, y, x, y - r);
+  ctx.fill();
+}
+function goldDust(W, H, t, n, alpha){
+  const s = Math.min(W, H);
+  for(let i = 0; i < n; i++){
+    const life = (hash01(i, 91) + t * (.03 + hash01(i, 92) * .04)) % 1;
+    const x = hash01(i, 93) * W + Math.sin(t * .6 + i) * s * .01, y = H * life;
+    const a = alpha * Math.sin(life * Math.PI) * (.35 + .65 * Math.abs(Math.sin(t * (1 + hash01(i, 94) * 2) + i)));
+    if(hash01(i, 95) > .82) twinkle(x, y, s * (.006 + hash01(i, 96) * .006), a);
+    else { ctx.fillStyle = lineA(a * .8); ctx.beginPath(); ctx.arc(x, y, s * (.0012 + hash01(i, 97) * .0018), 0, Math.PI * 2); ctx.fill(); }
+  }
+}
+/* 白金主題的爆發:白光暈 + 金色細線放射 + 細環擴散 + 珍珠白水晶 */
+function burstLuxe(W, H, p, t, rar, rank){
+  const R = Math.max(W, H), s = Math.min(W, H), cx = W / 2, cy = H / 2;
+  const e = easeOutCubic(clamp(p / .7, 0, 1));
+  const out = 1 - clamp((p - .55) / .45, 0, 1);
+  const col = a => rarCol(rar, a, t, 0);
+  const dark = !TH().light;
+  ctx.save();
+  if(dark) ctx.globalCompositeOperation = "lighter";   // 星辰:光要疊加才會發亮
+  // 柔白光暈(星辰帶一點稀有度色)
+  glowBlob(cx, cy, R * (.35 + e * .35) * (dark ? .8 : 1), "rgba(255,255,255," + (dark ? .8 : .95) * out + ")", dark ? col(.25 * out) : "rgba(255,252,242," + .5 * out + ")");
+  // 金色細線放射(長短交錯,慢轉)
+  const rays = 48 + rank * 12;
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(t * .08);
+  for(let i = 0; i < rays; i++){
+    const a = i / rays * Math.PI * 2;
+    const long = i % 4 === 0;
+    const r0 = s * (.06 + e * .04), len = R * (long ? .55 : .3 + hash01(i, 31) * .15) * (.3 + e * .7);
+    const g = ctx.createLinearGradient(0, 0, len, 0);
+    g.addColorStop(0, lineA(0)); g.addColorStop(.25, lineA((long ? .85 : .5) * out)); g.addColorStop(1, lineA(0));
+    ctx.save(); ctx.rotate(a);
+    ctx.fillStyle = g; ctx.fillRect(r0, -hair(s) / 2, len, hair(s) * (long ? 1.2 : .8));
+    ctx.restore();
+  }
+  ctx.restore();
+  // 三道細環依序擴散,第二道帶刻度
+  ctx.save(); ctx.translate(cx, cy);
+  [0, .08, .16].forEach((d, k) => {
+    const q = clamp((p - d) / .7, 0, 1); if(q <= 0 || q >= 1) return;
+    const rr = R * .62 * easeOutCubic(q), a = (1 - q) * out;
+    ctx.strokeStyle = k === 1 ? col(.9 * a) : lineA(.9 * a);
+    ctx.lineWidth = hair(s) * (k === 0 ? 1.6 : 1);
+    ctx.beginPath(); ctx.arc(0, 0, rr, 0, Math.PI * 2); ctx.stroke();
+    if(k === 1){
+      for(let j = 0; j < 72; j++){
+        const an = j * Math.PI / 36 + t * .1;
+        ctx.beginPath(); ctx.moveTo(Math.cos(an) * rr, Math.sin(an) * rr);
+        ctx.lineTo(Math.cos(an) * rr * (j % 6 ? .985 : .965), Math.sin(an) * rr * (j % 6 ? .985 : .965)); ctx.stroke();
+      }
+    }
+  });
+  ctx.restore();
+  if(rar.burst === "shatter"){
+    // 珍珠白水晶碎片 + 金色細描邊
+    const n = 14 + rank * 4;
+    for(let i = 0; i < n; i++){
+      const a = hash01(i, 41) * Math.PI * 2, spd = .35 + hash01(i, 42) * .65;
+      const d = R * .55 * spd * easeOutCubic(clamp(p / .85, 0, 1));
+      const len = s * (.04 + hash01(i, 43) * .06), wid = len * .36;
+      const al = out * (.7 + hash01(i, 44) * .3);
+      ctx.save();
+      ctx.translate(cx + Math.cos(a) * d, cy + Math.sin(a) * d);
+      ctx.rotate(a + Math.PI / 2 + p * (hash01(i, 45) - .5) * 6);
+      ctx.globalAlpha = al;
+      const g = ctx.createLinearGradient(-wid / 2, -len / 2, wid / 2, len / 2);
+      if(dark){ g.addColorStop(0, "rgba(255,255,255,.9)"); g.addColorStop(1, col(.35)); }
+      else { g.addColorStop(0, "#FFFFFF"); g.addColorStop(.55, "#F7EEDC"); g.addColorStop(1, "#E8D6B2"); }
+      ctx.fillStyle = g; shardPath(len, wid); ctx.fill();
+      ctx.strokeStyle = col(.95); ctx.lineWidth = hair(s); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -len / 2); ctx.lineTo(0, len / 2); ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.stroke();
       ctx.restore();
     }
-    ctx.restore();
-    for(let i = 0; i < 60; i++){
-      const life = (hash01(i, 71) + t * (.04 + hash01(i, 72) * .05)) % 1;
-      const x = hash01(i, 73) * W, y = H * (1 - life);
-      const a = Math.sin(life * Math.PI) * .7;
-      glowBlob(x, y, s * (.006 + hash01(i, 74) * .01), "rgba(255,246,214," + a + ")", "rgba(214,170,80," + a * .3 + ")");
-    }
+  } else {
+    // 白色光柱 + 兩側金色細線
+    const bw = W * (.05 + .12 * (1 - e)) * (.7 + rank * .2);
+    const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
+    g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.5, "rgba(255,255,255," + .95 * out + ")"); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(cx - bw, 0, bw * 2, H);
+    const v = ctx.createLinearGradient(0, 0, 0, H);
+    v.addColorStop(0, lineA(0)); v.addColorStop(.5, col(.9 * out)); v.addColorStop(1, lineA(0));
+    ctx.fillStyle = v;
+    ctx.fillRect(cx - bw * .55, 0, hair(s), H); ctx.fillRect(cx + bw * .55, 0, hair(s), H);
+  }
+  // 金粉迸散(清晰小點 + 四芒星)
+  for(let i = 0; i < 50 + rank * 15; i++){
+    const a = hash01(i, 51) * Math.PI * 2, d = R * (.08 + hash01(i, 52) * .5) * e;
+    const al = out * (.5 + hash01(i, 53) * .5);
+    const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+    if(i % 5 === 0) twinkle(x, y, s * (.008 + hash01(i, 54) * .008), al);
+    else { ctx.fillStyle = lineA(al); ctx.beginPath(); ctx.arc(x, y, s * .0022, 0, Math.PI * 2); ctx.fill(); }
+  }
+  ctx.restore();
+  // 開頭白閃(星辰:中心亮、四周不灰)
+  const fl = Math.pow(1 - clamp(p / .16, 0, 1), 2);
+  if(fl > 0){
+    if(dark) additive(() => glowBlob(cx, cy, R * 1.1, "rgba(255,255,255," + fl + ")", col(fl * .35)));
+    else { ctx.fillStyle = "rgba(255,255,255," + fl * .9 + ")"; ctx.fillRect(0, 0, W, H); }
   }
 }
 
@@ -429,7 +573,6 @@ function additive(fn){
   // 黑色星辰:光用疊加;白金光輝:亮底上疊加會看不見,改一般疊色並畫兩次加深
   ctx.globalCompositeOperation = TH().light ? "source-over" : "lighter";
   fn();
-  if(TH().light) fn();
   ctx.restore();
 }
 function glowBlob(x, y, r, inner, outer){
@@ -452,6 +595,12 @@ function aetherMotes(cx, cy, R, t, n, rar, alpha, pull){
     const a = alpha * Math.sin(life * Math.PI) * (.45 + hash01(i, 16) * .55);
     if(a <= .01) continue;
     const r = s * (.004 + hash01(i, 17) * .007);
+    if(true){                            // 清晰的小光點,不暈成一團(星辰另加一點點光)
+      if(!TH().light) glowBlob(x, y, r * 2.2, rarCol(rar, a * .5, t, i), rarCol(rar, a * .1, t, i));
+      if(i % 6 === 0) twinkle(x, y, r * 1.8, a);
+      else { ctx.fillStyle = lineA(a * .9); ctx.beginPath(); ctx.arc(x, y, r * .45, 0, Math.PI * 2); ctx.fill(); }
+      continue;
+    }
     glowBlob(x, y, r * 5, rarCol(rar, a, t, i), rarCol(rar, a * .25, t, i));
     ctx.fillStyle = wht(a);
     ctx.beginPath(); ctx.arc(x, y, r * .7, 0, Math.PI * 2); ctx.fill();
@@ -622,6 +771,20 @@ function stageOmen(W, H, p, t, seg, fade){
     });
   }
   if(lv >= 2){
+    if(!TH().light){ ctx.save(); ctx.globalCompositeOperation = "lighter"; }
+    // 白金:白色光柱 + 兩側金色細線,不做整片泛光
+    const bw = W * lerp(.02, .09, e);
+    const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
+    g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.5, "rgba(255,255,255," + .95 * fade + ")"); g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(cx - bw, 0, bw * 2, cy + base * 1.05);
+    const v = ctx.createLinearGradient(0, 0, 0, cy + base);
+    v.addColorStop(0, lineA(0)); v.addColorStop(1, rarCol(rar, .9 * fade * e, t, 0));
+    ctx.fillStyle = v;
+    ctx.fillRect(cx - bw * .6, 0, hair(Math.min(W, H)), cy + base * 1.05);
+    ctx.fillRect(cx + bw * .6, 0, hair(Math.min(W, H)), cy + base * 1.05);
+    if(!TH().light) ctx.restore();
+  }
+  if(false){
     additive(() => {
       // 光柱從上方降下
       const bw = W * lerp(.04, .2, e) * (1 + Math.sin(t * 9) * .05);
@@ -666,6 +829,7 @@ function stageBurst(W, H, p, t, seg, fade){
   const R = Math.max(W, H), s = Math.min(W, H), cx = W / 2, cy = H / 2;
   const e = easeOutCubic(clamp(p / .7, 0, 1));
   const out = 1 - clamp((p - .55) / .45, 0, 1);           // 後段淡出
+  burstLuxe(W, H, p, t, rar, rank); return;
 
   additive(() => {
     // 核心爆光
@@ -1096,14 +1260,13 @@ function stageReveal(W, H, p, t, seg, fade){
     glowBlob(W / 2, cy, ch * (.75 + rank * .12) * breathe, rarCol(rar, (.22 + rank * .08) * a, t, 0), rarCol(rar, (.08 + rank * .03) * a, t, 1));
     if(rank >= 2){
       ctx.save(); ctx.translate(W / 2, cy); ctx.rotate(t * .15);
-      for(let i = 0; i < 12; i++){
-        ctx.save(); ctx.rotate(i * Math.PI / 6);
-        const len = ch * 1.1, wd = s * .05;
+      // 細線放射(精緻版:不用粗光束)
+      for(let i = 0; i < 36; i++){
+        ctx.save(); ctx.rotate(i * Math.PI / 18);
+        const len = ch * (i % 3 ? .75 : 1.05);
         const g = ctx.createLinearGradient(0, 0, len, 0);
-        g.addColorStop(0, rarCol(rar, .28 * a, t, i));
-        g.addColorStop(1, clr0());
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, -wd); ctx.lineTo(len, wd); ctx.closePath(); ctx.fill();
+        g.addColorStop(0, lineA(0)); g.addColorStop(.45, rarCol(rar, (i % 3 ? .35 : .7) * a, t, i)); g.addColorStop(1, lineA(0));
+        ctx.fillStyle = g; ctx.fillRect(0, -hair(s) / 2, len, hair(s));
         ctx.restore();
       }
       ctx.restore();
@@ -1277,8 +1440,9 @@ function render(ctx, t){
   if(seg.kind === "burst") shake = 7 * (H / 1920) * (1 - p);
 
   ctx.save();
-  if(shake) ctx.translate(Math.sin(t * 41) * shake, Math.cos(t * 37) * shake);
+  // 震動時底圖不跟著動,只動上面的效果,畫面邊緣才不會露出黑邊
   drawBg(W, H, seg.kind === "charge" ? p * .16 : 0);
+  if(shake) ctx.translate(Math.sin(t * 41) * shake, Math.cos(t * 37) * shake);
   if(seg.kind === "charge") stageCharge(W, H, p, t, seg, fade);
   else if(seg.kind === "omen") stageOmen(W, H, p, t, seg, fade);
   else if(seg.kind === "burst") stageBurst(W, H, p, t, seg, fade);
