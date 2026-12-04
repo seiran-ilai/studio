@@ -990,8 +990,6 @@ function renderCards(){
           <label class="ck"><input type="checkbox" class="f-new"${c.isNew ? " checked" : ""}> 標記 NEW</label>
         </div>
         <div class="ci-tools">
-          <button class="up" title="上移">▲</button>
-          <button class="dn" title="下移">▼</button>
           <button class="rm" title="從卡片庫刪除">✕</button>
         </div>
       </div>
@@ -1170,7 +1168,8 @@ function renderSeq(){
   box.innerHTML = S.sequence.map((e, i) => {
     const c = cardOf(e.cardId);
     return `
-      <div class="seq-item" data-i="${i}" data-id="${escA(e.cardId)}" draggable="true">
+      <div class="seq-item" data-i="${i}" data-id="${escA(e.cardId)}" draggable="true" title="拖曳調整順序">
+        <span class="sq-grip" aria-hidden="true">⋮⋮</span>
         <span class="sq-no">${i + 1}</span>
         <span class="sq-thumb" style="background-image:url('${thumbOf(c)}')"></span>
         <div class="sq-body">
@@ -1179,8 +1178,6 @@ function renderSeq(){
 
         </div>
         <div class="sq-tools">
-          <button class="up" title="上移">▲</button>
-          <button class="dn" title="下移">▼</button>
           <button class="rm" title="移除">✕</button>
         </div>
       </div>`;

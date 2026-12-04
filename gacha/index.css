@@ -297,3 +297,6 @@ body[data-ui="xl"] .side{zoom:1.36}
 .seq-item.drop-after::after{bottom:-6px}
 .card-item.drop-before::before{top:-7px}
 .card-item.drop-after::after{bottom:-7px}
+.sq-grip{flex:none; color:var(--ink3); font-size:12px; letter-spacing:-3px; line-height:1; cursor:grab; user-select:none}
+.seq-item:hover .sq-grip{color:var(--accent)}
+.seq-item:active{cursor:grabbing}
