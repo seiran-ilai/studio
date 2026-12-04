@@ -13,7 +13,7 @@ const UI_KEY = "gacha-ui-scale";     // 只記介面縮放偏好,演出資料一
 const MAX_SIDE = 2048;               // 超大圖上傳時等比縮到長邊這個值
 
 const cv = $("#stage");
-const ctx = cv.getContext("2d");
+let ctx = cv.getContext("2d");
 
 /* ═══════════ 狀態 ═══════════ */
 // 稀有度固定:R 藍、SR 紫、SSR 金、UR 彩虹
@@ -199,9 +199,27 @@ function drawCropped(c, img, x, y, w, h, crop){
   c.drawImage(img, x + (w - dw) / 2 + ox, y + (h - dh) / 2 + oy, dw, dh);
 }
 function defaultCrop(){ return { zoom: 1, x: 0, y: 0 }; }
+/* 滿版模糊底很吃效能:同一張圖、同尺寸、同半徑只算一次,之後直接貼快取 */
+const blurCache = new Map();
+function drawBlurred(img, W, H, radius){
+  const key = W + "x" + H + "|" + Math.round(radius);
+  let per = blurCache.get(img);
+  if(!per){ per = new Map(); blurCache.set(img, per); }
+  let c = per.get(key);
+  if(!c){
+    c = document.createElement("canvas");
+    c.width = W; c.height = H;
+    const keep = ctx;
+    ctx = c.getContext("2d");
+    drawBlurredRaw(img, W, H, radius);
+    ctx = keep;
+    per.set(key, c);
+  }
+  ctx.drawImage(c, 0, 0);
+}
 /* 滿版模糊底:優先用 ctx.filter,不支援時退回縮圖再放大 */
 let blurCv = null;
-function drawBlurred(img, W, H, radius){
+function drawBlurredRaw(img, W, H, radius){
   const ov = 1 + (radius * 2) / Math.min(W, H) + .08;   // 放大一點,蓋掉模糊後的透明邊
   const ox = -W * (ov - 1) / 2, oy = -H * (ov - 1) / 2;
   if(ctx.filter !== undefined){
@@ -1659,6 +1677,7 @@ function pickMime(){
 }
 function fmtOf(mime){ return /mp4/i.test(mime) ? "MP4" : /webm/i.test(mime) ? "WebM" : "未知"; }
 function refreshRecHint(){
+  if(canEncode()){ $("#recHint").textContent = "輸出格式:MP4。會一格一格完整輸出,電腦比較慢也不會卡格,只是要等久一點。"; return; }
   const m = pickMime();
   if(!m){ $("#recHint").textContent = "這個瀏覽器不支援 MediaRecorder,無法輸出影片(可改用 PNG)。"; return; }
   const f = fmtOf(m);
@@ -1675,9 +1694,73 @@ $("#btnShot").onclick = () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }, "image/png");
 };
+/* 輸出影片:優先用 WebCodecs 逐格編碼成 MP4(不管電腦快慢,每一格都會完整輸出、不會卡格);
+   瀏覽器不支援時才退回 MediaRecorder 即時錄製 */
+function canEncode(){ return !!(window.VideoEncoder && window.VideoFrame && window.Mp4Muxer); }
+async function pickAvc(w, h, fps){
+  const codecs = ["avc1.640033", "avc1.64002A", "avc1.640028", "avc1.4D0033", "avc1.42E034"];
+  for(const codec of codecs){
+    const cfg = { codec, width: w, height: h, bitrate: 12e6, framerate: fps };
+    try{ const r = await VideoEncoder.isConfigSupported(cfg); if(r.supported) return cfg; }catch(err){}
+  }
+  return null;
+}
+function setRecUI(on){
+  recording = on;
+  document.body.classList.toggle("recording", on);
+  $("#btnRecord").disabled = on;
+  $("#btnRecord").textContent = on ? "● 輸出中…" : "● 輸出影片";
+  $("#recProgress").classList.toggle("hidden", !on);
+  if(!on) $("#recProgress").querySelector("i").style.width = "0%";
+}
+async function encodeMp4(){
+  const W = S.canvas.w, H = S.canvas.h, fps = S.export.fps;
+  const cfg = await pickAvc(W, H, fps);
+  if(!cfg) return false;
+  setRecUI(true);
+  playing = false; syncPlayBtn();
+  const muxer = new Mp4Muxer.Muxer({
+    target: new Mp4Muxer.ArrayBufferTarget(),
+    video: { codec: "avc", width: W, height: H, frameRate: fps },
+    fastStart: "in-memory"
+  });
+  let failed = null;
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: e => { failed = e; }
+  });
+  enc.configure(cfg);
+  const n = Math.ceil(TL.total * fps) + 1, dt = 1e6 / fps;
+  for(let k = 0; k < n && !failed; k++){
+    const t = Math.min(k / fps, Math.max(0, TL.total - .0001));
+    render(ctx, t);
+    const fr = new VideoFrame(cv, { timestamp: Math.round(k * dt), duration: Math.round(dt) });
+    enc.encode(fr, { keyFrame: k % (fps * 2) === 0 });
+    fr.close();
+    if(k % 4 === 0){
+      playT = t; syncBar();
+      $("#recProgress").querySelector("i").style.width = (k / n * 100).toFixed(1) + "%";
+      await new Promise(r => setTimeout(r, 0));          // 讓畫面有機會更新進度條
+    }
+    while(enc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 5));
+  }
+  if(!failed) await enc.flush();
+  enc.close();
+  setRecUI(false);
+  dirty = true;
+  if(failed){ status("MP4 編碼失敗,改用即時錄製"); return false; }
+  muxer.finalize();
+  download("gacha-" + Date.now() + ".mp4", new Blob([muxer.target.buffer], { type: "video/mp4" }));
+  status("已輸出 MP4");
+  return true;
+}
 $("#btnRecord").onclick = async () => {
   if(recording || !TL.total) return;
   await loadFont(S.text.font);
+  if(canEncode() && await encodeMp4()) return;
+  recordRealtime();
+};
+async function recordRealtime(){
   recMime = pickMime();
   if(!recMime){ status("這個瀏覽器不支援影片錄製"); return; }
 
