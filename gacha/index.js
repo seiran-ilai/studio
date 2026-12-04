@@ -814,6 +814,95 @@ function metal(rar, cw, ch, t){
   stops.forEach(st => g.addColorStop((st[0] + sh) % 1, st[1]));
   return g;
 }
+/* 星等用的小水晶:細長八面體 + 兩側切面明暗 + 中央高光 */
+function rankCrystal(x, y, r, col, t){
+  const h = r * 3.1;
+  ctx.save(); ctx.translate(x, y);
+  // 背光
+  ctx.save(); ctx.globalCompositeOperation = "lighter";
+  const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, h * 1.1);
+  gl.addColorStop(0, hexA(col.startsWith("#") ? col : "#FFFFFF", .45)); gl.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = gl; ctx.fillRect(-h * 1.1, -h * 1.1, h * 2.2, h * 2.2);
+  ctx.restore();
+  const top = -h / 2, bot = h / 2, sh = -h * .12;
+  // 左半(亮)
+  let g = ctx.createLinearGradient(-r, top, 0, bot);
+  g.addColorStop(0, "#FFFFFF"); g.addColorStop(.5, col); g.addColorStop(1, col);
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(-r, sh); ctx.lineTo(0, bot); ctx.closePath(); ctx.fill();
+  // 右半(暗)
+  g = ctx.createLinearGradient(r, top, 0, bot);
+  g.addColorStop(0, col); g.addColorStop(1, "#1A1430");
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(r, sh); ctx.lineTo(0, bot); ctx.closePath(); ctx.fill();
+  // 上半切面高光
+  ctx.fillStyle = "rgba(255,255,255,.55)";
+  ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(-r, sh); ctx.lineTo(0, sh + h * .06); ctx.closePath(); ctx.fill();
+  // 外框
+  ctx.strokeStyle = "rgba(15,10,30,.9)"; ctx.lineWidth = r * .16; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.moveTo(0, top); ctx.lineTo(-r, sh); ctx.lineTo(0, bot); ctx.lineTo(r, sh); ctx.closePath(); ctx.stroke();
+  ctx.strokeStyle = "rgba(255,255,255,.7)"; ctx.lineWidth = r * .06;
+  ctx.beginPath(); ctx.moveTo(-r, sh); ctx.lineTo(r, sh); ctx.moveTo(0, top); ctx.lineTo(0, bot); ctx.stroke();
+  // 閃一下
+  const tw = Math.max(0, Math.sin(t * 2.4));
+  if(tw > .85){
+    ctx.globalCompositeOperation = "lighter";
+    ctx.fillStyle = "rgba(255,255,255," + (tw - .85) * 6 + ")";
+    starPath(-r * .3, top + h * .25, r * .7); ctx.fill();
+  }
+  ctx.restore();
+}
+/* 卡名名牌:半透明暗帶 + 上下漸隱金屬細線 + 中央寶石 + 名字兩側菱形飾線 */
+function nameplate(name, rar, cw, ny, t){
+  const nh = cw * .15, bw = cw * .86;
+  const col = rar.color === "rainbow" ? "#FFFFFF" : rar.color;
+  // 暗帶
+  const g = ctx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+  g.addColorStop(0, "rgba(8,7,16,0)"); g.addColorStop(.2, "rgba(8,7,16,.6)"); g.addColorStop(.8, "rgba(8,7,16,.6)"); g.addColorStop(1, "rgba(8,7,16,0)");
+  ctx.fillStyle = g; ctx.fillRect(-bw / 2, ny - nh / 2, bw, nh);
+  // 上下細線(兩端漸隱)
+  const line = (y, a) => {
+    const lg = ctx.createLinearGradient(-bw / 2, 0, bw / 2, 0);
+    if(rar.color === "rainbow"){
+      ["rgba(255,143,179,0)", "#ffd27a", "#FFFFFF", "#7fd0ff", "rgba(195,155,255,0)"].forEach((c, k) => lg.addColorStop(k / 4, c));
+    } else {
+      lg.addColorStop(0, hexA(col, 0)); lg.addColorStop(.3, hexA(col, a)); lg.addColorStop(.5, "rgba(255,255,255," + a + ")"); lg.addColorStop(.7, hexA(col, a)); lg.addColorStop(1, hexA(col, 0));
+    }
+    ctx.fillStyle = lg; ctx.fillRect(-bw / 2, y, bw, Math.max(1, cw * .006));
+  };
+  line(ny - nh / 2, .95);
+  line(ny + nh / 2 - cw * .006, .95);
+  line(ny + nh / 2 + cw * .012, .4);
+  gem(0, ny + nh / 2, cw * .016, rar, t);
+
+  // 名字
+  let nm = name, nfs = cw * .082;
+  ctx.font = textFont(nfs);
+  const maxW = cw * .62;
+  while(ctx.measureText(nm).width > maxW && nfs > cw * .05){ nfs -= cw * .003; ctx.font = textFont(nfs); }
+  while(nm.length > 2 && ctx.measureText(nm + "…").width > maxW) nm = nm.slice(0, -1);
+  if(nm !== name) nm += "…";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.shadowColor = hexA(col, .8); ctx.shadowBlur = cw * .025;
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillText(nm, 0, ny + nfs * .04);
+  ctx.shadowBlur = 0;
+
+  // 名字兩側:菱形 + 細線
+  const half = ctx.measureText(nm).width / 2 + cw * .035;
+  [-1, 1].forEach(d => {
+    const x0 = d * half;
+    ctx.save(); ctx.translate(x0, ny); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = col; ctx.fillRect(-cw * .009, -cw * .009, cw * .018, cw * .018);
+    ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = cw * .003; ctx.strokeRect(-cw * .009, -cw * .009, cw * .018, cw * .018);
+    ctx.restore();
+    const lg = ctx.createLinearGradient(x0, 0, x0 + d * cw * .09, 0);
+    lg.addColorStop(0, hexA(col, .9)); lg.addColorStop(1, hexA(col, 0));
+    ctx.fillStyle = lg;
+    ctx.fillRect(d > 0 ? x0 + cw * .016 : x0 - cw * .016 - cw * .09, ny - cw * .002, cw * .09, Math.max(1, cw * .004));
+    ctx.beginPath(); ctx.arc(x0 + d * cw * .03, ny, cw * .004, 0, Math.PI * 2); ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.fill();
+  });
+}
 function drawCardFace(card, rar, cw, ch, t, o){
   const rank = Math.max(0, S.rarities.findIndex(r => r.id === rar.id));
   const fw = cw * .034;                     // 外框粗細
@@ -902,31 +991,17 @@ function drawCardFace(card, rar, cw, ch, t, o){
   ctx.fillStyle = lg; ctx.fillText(rar.label, 0, 0);
   ctx.restore();
 
-  // 星等 + 卡名(卡內下方)
-  const nStar = RAR_STARS[rar.id] || 3;
-  const sr = cw * (o.detail ? .034 : .045);
-  const sy = ch / 2 - fw * 2 - (o.detail ? ch * .1 : sr * 1.6);
-  for(let k = 0; k < nStar; k++){
-    const x = (k - (nStar - 1) / 2) * sr * 2.3;
-    starPath(x, sy, sr);
-    const sg = ctx.createLinearGradient(0, sy - sr, 0, sy + sr);
-    sg.addColorStop(0, "#FFF6C8"); sg.addColorStop(1, rar.color === "rainbow" ? "hsl(" + ((t * 90 + k * 50) % 360) + ",85%,60%)" : "#E8B23A");
-    ctx.fillStyle = sg; ctx.fill();
-    ctx.strokeStyle = "rgba(20,14,4,.85)"; ctx.lineWidth = sr * .22; ctx.stroke();
+  // 水晶星等 + 卡名名牌(卡內下方)
+  const nCry = RAR_STARS[rar.id] || 3;
+  const cr = cw * (o.detail ? .028 : .04);                 // 水晶半寬
+  const ny = ch / 2 - fw * 2 - ch * .06;                   // 名牌中心
+  const cyy = o.detail ? ny - cw * .15 : ch / 2 - fw * 2 - cr * 2.6;
+  for(let k = 0; k < nCry; k++){
+    const x = (k - (nCry - 1) / 2) * cr * 2.7;
+    const col = rar.color === "rainbow" ? "hsl(" + ((t * 90 + k * 50) % 360) + ",85%,62%)" : rar.color;
+    rankCrystal(x, cyy, cr, col, t + k * .4);
   }
-  if(o.detail){
-    let nm = card.name || "未命名", nfs = cw * .085;
-    ctx.font = textFont(nfs);
-    while(ctx.measureText(nm).width > cw * .8 && nfs > cw * .05){ nfs -= cw * .004; ctx.font = textFont(nfs); }
-    while(nm.length > 2 && ctx.measureText(nm + "…").width > cw * .8) nm = nm.slice(0, -1);
-    if(nm !== (card.name || "未命名")) nm += "…";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.shadowColor = "rgba(0,0,0,.85)"; ctx.shadowBlur = cw * .03;
-    ctx.fillStyle = "#FFFFFF";
-    ctx.fillText(nm, 0, ch / 2 - fw * 2 - ch * .05);
-    ctx.shadowBlur = 0;
-  }
-
+  if(o.detail) nameplate(card.name || "未命名", rar, cw, ny, t);
   // NEW 斜角緞帶(右上)
   if(card.isNew && o.showNew !== false){
     ctx.save();
