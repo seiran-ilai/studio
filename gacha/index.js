@@ -49,8 +49,39 @@ const S = {
     }
   },
 
+  text: { font: "sans" },
+
   export: { fps: 30 }
 };
+
+// 台詞 / 卡名 / 一覽標題用的字體(最多 5 個,UI 只放這些)
+const FONTS = {
+  sans:   { label: "黑體",     family: "'Noto Sans TC'",   weight: 500, scale: 1 },
+  serif:  { label: "明體",     family: "'Noto Serif TC'",  weight: 500, scale: 1 },
+  chenyu: { label: "辰宇落雁", family: "'ChenYuluoyan'",   weight: 400, scale: 1.32 },
+  huninn: { label: "粉圓",     family: "'Huninn'",         weight: 400, scale: 1.02 },
+  wenkai: { label: "霞鶩文楷", family: "'LXGW WenKai TC'", weight: 400, scale: 1.04 }
+};
+const FONT_FALLBACK = ",'Noto Sans TC','PingFang TC',sans-serif";
+function curFont(){ return FONTS[S.text.font] || FONTS.sans; }
+function textFont(px, bold){
+  const f = curFont();
+  return (bold ? 700 : f.weight) + " " + (px * f.scale) + "px " + f.family + FONT_FALLBACK;
+}
+// 中文 webfont 是依字分包載入,canvas 不會自動觸發,
+// 所以要把實際會畫到的字(台詞、卡名)丟給 fonts.load,載完再重畫
+function usedText(){
+  return "本次結果張…0123456789" + S.cards.map(c => (c.name || "") + (c.line || "")).join("");
+}
+function loadFont(key){
+  const f = FONTS[key || S.text.font]; if(!f || !document.fonts) return Promise.resolve();
+  return document.fonts.load(f.weight + " 48px " + f.family, usedText()).then(() => { dirty = true; }).catch(() => {});
+}
+let fontTimer = 0;
+function loadFontSoon(){
+  clearTimeout(fontTimer);
+  fontTimer = setTimeout(() => loadFont(), 250);
+}
 
 // 節奏預設:使用者只選一個,各段秒數由這裡決定
 const PACE = {
@@ -232,6 +263,28 @@ function autoOmen(rarityId){
 }
 function rarTag(r){
   return '<span class="rar-tag" style="--rc:' + escA(solid(r)) + '">' + esc(r.label) + "</span>";
+}
+// 縮圖照裁切範圍畫,調整卡片範圍後縮圖才會跟著變
+const thumbCv = document.createElement("canvas");
+thumbCv.width = 120; thumbCv.height = 180;
+function thumbOf(c){
+  if(!c || !c.img) return c && c.imgSrc ? c.imgSrc : "";
+  const cr = c.crop || defaultCrop(), key = cr.zoom + "|" + cr.x + "|" + cr.y;
+  if(c._tk !== key){
+    const tc = thumbCv.getContext("2d");
+    tc.clearRect(0, 0, 120, 180);
+    drawCropped(tc, c.img, 0, 0, 120, 180, cr);
+    c._thumb = thumbCv.toDataURL("image/jpeg", .82);
+    c._tk = key;
+  }
+  return c._thumb;
+}
+function refreshThumbs(c){
+  const url = "url('" + thumbOf(c) + "')";
+  const i = S.cards.indexOf(c);
+  const ci = document.querySelector('.card-item[data-i="' + i + '"] .ci-thumb');
+  if(ci) ci.style.backgroundImage = url;
+  $$('.seq-item[data-id="' + c.id + '"] .sq-thumb').forEach(el => el.style.backgroundImage = url);
 }
 function hasLine(card){ return !!String(card.line || "").trim(); }
 
@@ -511,7 +564,7 @@ function stageLine(W, H, p, t, seg, fade){
 
   ctx.save();
   ctx.globalAlpha = fade;
-  ctx.font = "400 " + (H * .034) + "px 'Noto Serif TC','Songti TC',serif";
+  ctx.font = textFont(H * .034);
   const rows = Math.min(wrapText(txt, inner).length, LINE_MAX_ROWS);
   const lh = H * .054, boxH = rows * lh + H * .056;
   const by = (H - boxH) / 2;
@@ -604,7 +657,7 @@ function stageReveal(W, H, p, t, seg, fade){
     // 名稱太長就自動縮字級,再不夠才截斷,不讓它衝出畫面
     let nm = card.name || "未命名", fs = H * .038;
     const maxNameW = W * .86;
-    const setFont = () => ctx.font = "500 " + fs + "px 'Noto Serif TC','Songti TC',serif";
+    const setFont = () => ctx.font = textFont(fs);
     setFont();
     while(ctx.measureText(nm).width > maxNameW && fs > H * .020){ fs -= H * .0015; setFont(); }
     while(nm.length > 2 && ctx.measureText(nm + "…").width > maxNameW) nm = nm.slice(0, -1);
@@ -645,7 +698,7 @@ function stageSummary(W, H, p, t, seg, fade){
   ctx.globalAlpha = fade;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillStyle = "rgba(255,255,255,.86)";
-  ctx.font = "500 " + (H * .034) + "px 'Noto Serif TC','Songti TC',serif";
+  ctx.font = textFont(H * .034);
   ctx.fillText("本次結果 · " + n + " 張", W / 2, y0 - H * .055);
   ctx.restore();
 
@@ -795,7 +848,7 @@ function renderCards(){
     return `
     <div class="card-item" data-i="${i}" draggable="true">
       <div class="ci-top">
-        <span class="ci-thumb" style="background-image:url('${c.imgSrc || ""}')"></span>
+        <span class="ci-thumb" style="background-image:url('${thumbOf(c)}')"></span>
         <div class="ci-fields">
           <input type="text" class="f-name" placeholder="卡片名稱" value="${escA(c.name)}">
           <div class="f-rar">${S.rarities.map(r => '<button type="button" data-r="' + escA(r.id) + '" class="' + (r.id === c.rarityId ? "on" : "") + '" style="--rc:' + escA(solid(r)) + '">' + esc(r.label) + "</button>").join("")}</div>
@@ -820,6 +873,7 @@ $("#cardList").addEventListener("input", e => {
   const c = S.cards[+item.dataset.i]; if(!c) return;
   if(e.target.classList.contains("f-name")) c.name = e.target.value;
   else if(e.target.classList.contains("f-line")) c.line = e.target.value;
+  loadFontSoon();
   rebuild();
 });
 $("#cardList").addEventListener("change", e => {
@@ -911,10 +965,21 @@ function drawCropPreview(){
   cropCx.lineWidth = 2;
   cropCx.stroke();
 }
+let thumbRaf = 0;
 function cropChanged(){
   clampCrop();
   drawCropPreview();
   dirty = true;
+  const c = S.cards[cropIdx];
+  if(c && !thumbRaf) thumbRaf = requestAnimationFrame(() => { thumbRaf = 0; refreshThumbs(c); });
+}
+// 關掉裁切視窗時,預覽跳到這張卡的揭曉畫面,馬上看得到調整結果
+function closeCrop(){
+  $("#cropModal").classList.add("hidden");
+  const c = S.cards[cropIdx]; if(!c) return;
+  refreshThumbs(c);
+  const sg = TL.segs.find(x => x.kind === "reveal" && TL.items[x.i] && TL.items[x.i].card === c);
+  if(sg){ playing = false; syncPlayBtn(); seekTo(sg.t0 + (sg.t1 - sg.t0) * .7); }
 }
 cropCv.addEventListener("pointerdown", e => {
   const c = S.cards[cropIdx]; if(!c) return;
@@ -952,8 +1017,8 @@ $("#cropReset").onclick = () => {
   $("#cropZoomV").textContent = "1.00×";
   cropChanged();
 };
-$("#cropDone").onclick = () => $("#cropModal").classList.add("hidden");
-$("#cropModal").onclick = e => { if(e.target === $("#cropModal")) $("#cropModal").classList.add("hidden"); };
+$("#cropDone").onclick = closeCrop;
+$("#cropModal").onclick = e => { if(e.target === $("#cropModal")) closeCrop(); };
 
 /* ═══════════ 抽卡序列 UI ═══════════ */
 function addToSeq(cardId){
@@ -972,9 +1037,9 @@ function renderSeq(){
     const opts = [["auto", "預兆:自動"], ["0", "預兆:平常"], ["1", "預兆:期待"], ["2", "預兆:確定"]]
       .map(o => '<option value="' + o[0] + '"' + (o[0] === lv ? " selected" : "") + ">" + o[1] + "</option>").join("");
     return `
-      <div class="seq-item" data-i="${i}">
+      <div class="seq-item" data-i="${i}" data-id="${escA(e.cardId)}">
         <span class="sq-no">${i + 1}</span>
-        <span class="sq-thumb" style="background-image:url('${c && c.imgSrc ? c.imgSrc : ""}')"></span>
+        <span class="sq-thumb" style="background-image:url('${thumbOf(c)}')"></span>
         <div class="sq-body">
           <span class="sq-name">${esc(c ? (c.name || "未命名") : "(卡片已刪除)")}</span>
           ${c ? rarTag(rarityOf(c.rarityId)) : ""}
@@ -1105,6 +1170,7 @@ async function addFiles(files){
   if(matched) msg.push("接回 " + matched + " 張");
   if(skipped) msg.push("已略過 " + skipped + " 個非圖片檔案");
   if(msg.length) status(msg.join(" · "));
+  loadFontSoon();
 }
 $("#addCards").onclick = () => $("#filePick").click();
 $("#filePick").onchange = e => { addFiles(e.target.files); e.target.value = ""; };
@@ -1187,6 +1253,12 @@ $("#paceSeg").onclick = e => {
 $("#shapeSeg").onclick = e => {
   const b = e.target.closest("button"); if(!b) return;
   segPick($("#shapeSeg"), b.dataset.v, v => { S.flow.stages.charge.shape = v; dirty = true; });
+};
+$("#fontGrid").onclick = e => {
+  const b = e.target.closest("button"); if(!b) return;
+  S.text.font = b.dataset.v;
+  $$("#fontGrid button").forEach(x => x.classList.toggle("on", x === b));
+  loadFont(S.text.font);
 };
 $("#perCardOmen").addEventListener("change", e => {
   S.flow.perCardOmen = e.target.checked;
@@ -1288,8 +1360,9 @@ $("#btnShot").onclick = () => {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }, "image/png");
 };
-$("#btnRecord").onclick = () => {
+$("#btnRecord").onclick = async () => {
   if(recording || !TL.total) return;
+  await loadFont(S.text.font);
   recMime = pickMime();
   if(!recMime){ status("這個瀏覽器不支援影片錄製"); return; }
 
@@ -1356,6 +1429,7 @@ function serialize(withImages){
     })),
     sequence: S.sequence.map(e => ({ cardId: e.cardId, omenLevel: e.omenLevel })),
     flow: JSON.parse(JSON.stringify(S.flow)),
+    text: { font: S.text.font },
     export: { fps: S.export.fps }
   };
 }
@@ -1399,6 +1473,7 @@ async function deserialize(o){
       : S.sequence.some(e => e.omenLevel !== "auto");
   }
   if(o.export && o.export.fps) S.export.fps = o.export.fps;
+  S.text.font = o.text && FONTS[o.text.font] ? o.text.font : "serif";   // 舊檔原本是明體
   syncInputs(); renderRarities(); renderCards(); renderSeq(); rebuild();
   status(missing ? "已匯入,有 " + missing + " 張缺圖片,重新上傳同檔名即可接回" : "已匯入設定");
 }
@@ -1465,6 +1540,8 @@ function syncInputs(){
   else segPick($("#paceSeg"), S.flow.pace);
   $("#modeHint").textContent = MODE_HINT[S.flow.mode];
   $("#perCardOmen").checked = !!S.flow.perCardOmen;
+  $$("#fontGrid button").forEach(x => x.classList.toggle("on", x.dataset.v === S.text.font));
+  loadFont(S.text.font);
   $$("[data-stage]").forEach(el => el.checked = !!S.flow.stages[el.dataset.stage].on);
   $$("[data-dur]").forEach(el => el.value = S.flow.stages[el.dataset.dur].dur);
 }

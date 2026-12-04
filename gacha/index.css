@@ -1,3 +1,8 @@
+@font-face{
+  font-family:"ChenYuluoyan";
+  src:url("https://cdn.jsdelivr.net/gh/Chenyu-otf/chenyuluoyan_thin@2.0/ChenYuluoyan-Thin.ttf") format("truetype");
+  font-display:swap;
+}
 :root{
   /* ── 系列共用:淺色霧面中性階(所有工具共用這一套)── */
   --bg-base:#e7ecea;
@@ -273,3 +278,12 @@ body[data-ui="xl"] .side{zoom:1.36}
 .ci-lines{margin-top:7px; padding-top:7px}
 .ci-lines textarea{min-height:30px; resize:vertical}
 .rar-tag{align-self:flex-start; font-size:10px; font-weight:700; padding:1px 7px; border-radius:20px; background:var(--rc); color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.25)}
+
+.font-grid{display:grid; grid-template-columns:repeat(5,1fr); gap:5px}
+.font-grid button{display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 0 7px; cursor:pointer;
+  border:1px solid var(--line); border-radius:8px; background:var(--surface-2); color:var(--ink2); font-size:10px; line-height:1.2}
+.font-grid button b{font-weight:inherit; font-size:17px; color:var(--ink)}
+.font-grid button span{font-family:"Noto Sans TC",sans-serif; font-weight:400}
+.font-grid button[data-v="chenyu"] b{font-size:22px}
+.font-grid button:hover{border-color:var(--line-strong)}
+.font-grid button.on{border-color:var(--accent); background:var(--accent-soft); color:var(--accent-deep)}
