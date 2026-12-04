@@ -1066,7 +1066,9 @@ function stageReveal(W, H, p, t, seg, fade){
     let s0w = iw, s0h = iw * H / W;
     if(s0h > ih){ s0h = ih; s0w = ih * W / H; }
     s0w /= push; s0h /= push;
-    const s0 = [(iw - s0w) / 2, (ih - s0h) / 2, s0w, s0h];
+    // 滿版裁切的位置:以「卡片裁切範圍」的中心為準,讓卡片那一塊落在畫面中央(超出圖片邊界就貼邊)
+    const fcx = s1[0] + s1[2] / 2, fcy = s1[1] + s1[3] / 2;
+    const s0 = [clamp(fcx - s0w / 2, 0, iw - s0w), clamp(fcy - s0h / 2, 0, ih - s0h), s0w, s0h];
     const L = (u, v) => u.map((x, j) => lerp(x, v[j], mp));
     const dd = L(d0, d1);
     // 來源框跟著目的框的比例走,避免變形時拉伸
