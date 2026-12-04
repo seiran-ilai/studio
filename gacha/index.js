@@ -1052,11 +1052,8 @@ function stageReveal(W, H, p, t, seg, fade){
 
   if(img){
     const iw = img.width, ih = img.height;
-    // 起點:整張圖 contain 在畫面裡
-    const fk = Math.min(W * .94 / iw, H * .84 / ih);
-    const push = 1 + .035 * easeOutCubic(clamp(p / .42, 0, 1));          // 緩慢推近
-    const d0w = iw * fk * push, d0h = ih * fk * push;
-    const d0 = [W / 2 - d0w / 2, H * .47 - d0h / 2, d0w, d0h];
+    // 起點:整張圖滿版鋪滿畫面(cover,置中),並緩慢推近
+    const d0 = [0, 0, W, H];
     // 終點:卡片位置 + 卡片裁切範圍
     const d1 = [W / 2 - cw / 2, cy - ch / 2, cw, ch];
     const cr = card.crop || defaultCrop(), z = cr.zoom || 1;
@@ -1065,7 +1062,11 @@ function stageReveal(W, H, p, t, seg, fade){
     const mx = Math.max(0, (dw - cw) / 2), my = Math.max(0, (dh - ch) / 2);
     const ox = clamp((cr.x || 0) * cw, -mx, mx), oy = clamp((cr.y || 0) * ch, -my, my);
     const s1 = [-((cw - dw) / 2 + ox) / k, -((ch - dh) / 2 + oy) / k, cw / k, ch / k];
-    const s0 = [0, 0, iw, ih];
+    const push = 1 + .04 * easeOutCubic(clamp(p / .42, 0, 1));
+    let s0w = iw, s0h = iw * H / W;
+    if(s0h > ih){ s0h = ih; s0w = ih * W / H; }
+    s0w /= push; s0h /= push;
+    const s0 = [(iw - s0w) / 2, (ih - s0h) / 2, s0w, s0h];
     const L = (u, v) => u.map((x, j) => lerp(x, v[j], mp));
     const dd = L(d0, d1);
     // 來源框跟著目的框的比例走,避免變形時拉伸
@@ -1076,13 +1077,9 @@ function stageReveal(W, H, p, t, seg, fade){
     if(cf < 1){
       ctx.save();
       ctx.globalAlpha = fade * (1 - cf);
-      ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = s * .04;
+      ctx.shadowColor = "rgba(0,0,0," + (.5 * mp) + ")"; ctx.shadowBlur = s * .04 * mp;
       ctx.drawImage(img, clamp(scx - sw2 / 2, 0, iw - sw2), clamp(scy - sh2 / 2, 0, ih - sh2), sw2, sh2, dd[0], dd[1], dd[2], dd[3]);
       ctx.shadowBlur = 0;
-      // 完整圖片的細白框(變形時漸隱)
-      ctx.strokeStyle = "rgba(255,255,255," + (.55 * (1 - mp)) + ")";
-      ctx.lineWidth = Math.max(1, s * .003);
-      ctx.strokeRect(dd[0], dd[1], dd[2], dd[3]);
       // 開場白光
       const white = 1 - clamp(p / .16, 0, 1);
       if(white > 0){ ctx.fillStyle = "rgba(255,255,255," + white + ")"; ctx.fillRect(dd[0], dd[1], dd[2], dd[3]); }
