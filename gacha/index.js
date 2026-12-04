@@ -50,6 +50,7 @@ const S = {
     }
   },
 
+  theme: "star",
   text: { font: "sans" },
 
   export: { fps: 30 }
@@ -64,6 +65,33 @@ const FONTS = {
   wenkai: { label: "霞鶩文楷", family: "'LXGW WenKai TC'", weight: 400, scale: 1.04 }
 };
 const FONT_FALLBACK = ",'Noto Sans TC','PingFang TC',sans-serif";
+// 整體風格主題:決定底圖、過場的光色、台詞框與結算畫面
+const THEMES = {
+  star: {
+    label: "黑色星辰", light: false,
+    bgStops: ["#141A3A", "#0A0D22", "#04050C"],
+    aether: "#8FD3FF", aetherGlow: "#DDF2FF",
+    cardBack: ["#1E2440", "#121528", "#0B0C18"],
+    ink: "#F4F1FA", sub: "#9FB4E0", shadow: "rgba(0,0,0,.6)",
+    panel: "rgba(9,8,20,.72)", panelLine: "rgba(255,255,255,.14)", pill: "rgba(10,9,22,.6)",
+    dim: "rgba(5,6,16,.7)", white: [255, 255, 255],
+    vignette: v => "rgba(0,0,0," + v + ")"
+  },
+  gold: {
+    label: "白金光輝", light: true,
+    bgStops: ["#FFFAEC", "#EDD6A0", "#9C7536"],
+    aether: "#E2A93A", aetherGlow: "#FFF1C9",
+    cardBack: ["#FFFDF6", "#F5E9CC", "#E6D2A2"],
+    ink: "#3B2E12", sub: "#A57F33", shadow: "rgba(255,250,235,.9)",
+    panel: "rgba(255,251,240,.86)", panelLine: "rgba(190,150,70,.45)", pill: "rgba(255,251,240,.85)",
+    dim: "rgba(255,248,232,.58)", white: [255, 252, 240],
+    vignette: v => "rgba(120,80,25," + v * .55 + ")"
+  }
+};
+function TH(){ return THEMES[S.theme] || THEMES.star; }
+function clr0(){ return TH().light ? "rgba(255,248,230,0)" : "rgba(0,0,0,0)"; }
+function wht(a){ const c = TH().white; return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")"; }
+let curT = 0;   // render 當下的時間,給底圖動畫用(仍由 t 決定,保持確定性)
 function curFont(){ return FONTS[S.text.font] || FONTS.sans; }
 function textFont(px, bold){
   const f = curFont();
@@ -308,15 +336,55 @@ const STAGE_NAME = { charge: "蓄力", omen: "預兆", burst: "爆發", line: "�
 
 /* ═══════════ 背景 ═══════════ */
 function drawBg(W, H, extraVig){
+  const th = TH();
   if(S.bg.type === "image" && S.bg.img){ coverDraw(S.bg.img, 0, 0, W, H); }
-  else { ctx.fillStyle = S.bg.color; ctx.fillRect(0, 0, W, H); }
+  else drawThemeBg(W, H);
   const v = clamp(S.bg.vignette + (extraVig || 0), 0, 1);
   if(v > 0){
     const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .18, W / 2, H / 2, Math.max(W, H) * .72);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, "rgba(0,0,0," + v + ")");
+    g.addColorStop(0, clr0());
+    g.addColorStop(1, th.vignette(v));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
+  }
+}
+/* 主題底圖:黑色星辰 = 深藍夜空 + 星雲 + 閃爍星點;白金光輝 = 香檳色漸層 + 緩轉金色光芒 */
+function drawThemeBg(W, H){
+  const th = TH(), R = Math.max(W, H), s = Math.min(W, H), t = curT;
+  const g = ctx.createRadialGradient(W / 2, H * .45, 0, W / 2, H * .45, R * .8);
+  th.bgStops.forEach((c, k) => g.addColorStop(k / (th.bgStops.length - 1), c));
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  if(!th.light){
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    glowBlob(W * .22, H * .28, R * .42, "rgba(70,60,160,.16)", "rgba(40,30,110,.06)");
+    glowBlob(W * .8, H * .7, R * .45, "rgba(40,110,170,.14)", "rgba(20,60,120,.05)");
+    for(let i = 0; i < 170; i++){
+      const x = hash01(i, 61) * W, y = hash01(i, 62) * H;
+      const tw = .45 + .55 * Math.sin(t * (1 + hash01(i, 63) * 2.5) + i);
+      const a = (.25 + hash01(i, 64) * .75) * tw;
+      const r = s * (.0012 + Math.pow(hash01(i, 65), 3) * .004);
+      ctx.fillStyle = "rgba(220,232,255," + a + ")";
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      if(r > s * .0035) glowBlob(x, y, r * 6, "rgba(200,220,255," + a * .5 + ")", "rgba(150,180,255," + a * .12 + ")");
+    }
+    ctx.restore();
+  } else {
+    ctx.save(); ctx.translate(W / 2, H * .45); ctx.rotate(t * .05);
+    for(let i = 0; i < 16; i++){
+      ctx.save(); ctx.rotate(i * Math.PI / 8);
+      const gg = ctx.createLinearGradient(0, 0, R, 0);
+      gg.addColorStop(0, "rgba(255,255,255,.32)"); gg.addColorStop(1, "rgba(255,240,200,0)");
+      ctx.fillStyle = gg;
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(R, -R * .08); ctx.lineTo(R, R * .08); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+    for(let i = 0; i < 60; i++){
+      const life = (hash01(i, 71) + t * (.04 + hash01(i, 72) * .05)) % 1;
+      const x = hash01(i, 73) * W, y = H * (1 - life);
+      const a = Math.sin(life * Math.PI) * .7;
+      glowBlob(x, y, s * (.006 + hash01(i, 74) * .01), "rgba(255,246,214," + a + ")", "rgba(214,170,80," + a * .3 + ")");
+    }
   }
 }
 
@@ -324,26 +392,32 @@ function drawBg(W, H, extraVig){
    所有發光層一律用 "lighter" 疊加,顏色越疊越亮,才有「在發光」的感覺 */
 const AETHER = "#8FD3FF";                   // 平常的以太藍
 function rarCol(rar, a, t, k){              // 稀有度色(彩虹會隨時間轉色相)
-  if(rar && rar.color === "rainbow") return "hsla(" + (((k || 0) * 47 + t * 90) % 360) + ",90%,70%," + a + ")";
-  return hexA(rar ? rar.color : AETHER, a);
+  const light = TH().light;                 // 白金底上顏色要壓深一點才看得到
+  if(rar && rar.color === "rainbow") return "hsla(" + (((k || 0) * 47 + t * 90) % 360) + ",90%," + (light ? 52 : 70) + "%," + a + ")";
+  const c = hexA(rar ? rar.color : TH().aether, a);
+  if(!light) return c;
+  const m = c.match(/[\d.]+/g);
+  return "rgba(" + Math.round(m[0] * .78) + "," + Math.round(m[1] * .72) + "," + Math.round(m[2] * .66) + "," + a + ")";
 }
 function glowCol(rar, a){ return hexA(rar ? rar.glow : "#FFFFFF", a); }
 function omenRar(seg){                      // 預兆等級對應的顏色來源
   const lv = clamp(seg.lvl || 0, 0, 2);
-  if(lv === 0) return { color: AETHER, glow: "#DDF2FF" };
+  if(lv === 0) return { color: TH().aether, glow: TH().aetherGlow };
   return seg.rar || FALLBACK_RARITY;
 }
 function additive(fn){
   ctx.save();
-  ctx.globalCompositeOperation = "lighter";
+  // 黑色星辰:光用疊加;白金光輝:亮底上疊加會看不見,改一般疊色並畫兩次加深
+  ctx.globalCompositeOperation = TH().light ? "source-over" : "lighter";
   fn();
+  if(TH().light) fn();
   ctx.restore();
 }
 function glowBlob(x, y, r, inner, outer){
   const g = ctx.createRadialGradient(x, y, 0, x, y, r);
   g.addColorStop(0, inner);
   g.addColorStop(.35, outer);
-  g.addColorStop(1, "rgba(0,0,0,0)");
+  g.addColorStop(1, clr0());
   ctx.fillStyle = g;
   ctx.fillRect(x - r, y - r, r * 2, r * 2);
 }
@@ -360,7 +434,7 @@ function aetherMotes(cx, cy, R, t, n, rar, alpha, pull){
     if(a <= .01) continue;
     const r = s * (.004 + hash01(i, 17) * .007);
     glowBlob(x, y, r * 5, rarCol(rar, a, t, i), rarCol(rar, a * .25, t, i));
-    ctx.fillStyle = "rgba(255,255,255," + a + ")";
+    ctx.fillStyle = wht(a);
     ctx.beginPath(); ctx.arc(x, y, r * .7, 0, Math.PI * 2); ctx.fill();
   }
 }
@@ -441,12 +515,12 @@ function crystal(cx, cy, h, t, rar, alpha, spin){
   const shade = [.95, .55, .65, .3];
   faces.forEach((f, i) => {
     const g = ctx.createLinearGradient(f[0][0], f[0][1], f[2][0], f[2][1]);
-    g.addColorStop(0, "rgba(255,255,255," + (shade[i] * .9) + ")");
+    g.addColorStop(0, wht((shade[i] * .9)));
     g.addColorStop(1, rarCol(rar, shade[i], t, i));
     ctx.fillStyle = g;
     ctx.beginPath(); ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.closePath(); ctx.fill();
   });
-  ctx.strokeStyle = "rgba(255,255,255,.85)";
+  ctx.strokeStyle = wht(.85);
   ctx.lineWidth = h * .006;
   ctx.beginPath();
   ctx.moveTo(0, -h / 2); ctx.lineTo(-ww / 2, -h * .06); ctx.lineTo(0, h / 2); ctx.lineTo(ww / 2, -h * .06); ctx.closePath();
@@ -460,7 +534,7 @@ function cardBack(cx, cy, h, t, rar, alpha){
   ctx.translate(cx, cy);
   ctx.globalAlpha = alpha;
   const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
-  g.addColorStop(0, "#1E2440"); g.addColorStop(.5, "#121528"); g.addColorStop(1, "#0B0C18");
+  TH().cardBack.forEach((c, k) => g.addColorStop(k / 2, c));
   roundRect(-w / 2, -h / 2, w, h, w * .06);
   ctx.fillStyle = g; ctx.fill();
   ctx.strokeStyle = rarCol(rar, .95, t, 0); ctx.lineWidth = s * .005; ctx.stroke();
@@ -481,7 +555,7 @@ function centerPiece(cx, cy, base, t, rar, alpha, energy){
   additive(() => glowBlob(cx, cy, base * (1.1 + energy * .9), rarCol(rar, .35 * alpha * (.5 + energy), t, 0), rarCol(rar, .12 * alpha, t, 0)));
   if(shape === "orb"){
     additive(() => {
-      glowBlob(cx, cy, base * .55, "rgba(255,255,255," + alpha + ")", rarCol(rar, .7 * alpha, t, 0));
+      glowBlob(cx, cy, base * .55, wht(alpha), rarCol(rar, .7 * alpha, t, 0));
       ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * .8); ctx.scale(1, .32);
       ctx.strokeStyle = rarCol(rar, .8 * alpha, t, 1); ctx.lineWidth = base * .018;
       ctx.beginPath(); ctx.arc(0, 0, base * .62, 0, Math.PI * 2); ctx.stroke();
@@ -504,7 +578,7 @@ function stageCharge(W, H, p, t, seg, fade){
   const base = Math.min(W, H) * .3;
   const cx = W / 2, cy = H / 2;
   const sc = lerp(.7, 1, easeOutBack(clamp(p / .5, 0, 1)));
-  const rar = { color: AETHER, glow: "#DDF2FF" };
+  const rar = { color: TH().aether, glow: TH().aetherGlow };
   additive(() => aetherMotes(cx, cy, Math.max(W, H) * .55, t, 70, rar, fade * .9, p));
   ctx.save();
   ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
@@ -533,20 +607,20 @@ function stageOmen(W, H, p, t, seg, fade){
       // 光柱從上方降下
       const bw = W * lerp(.04, .2, e) * (1 + Math.sin(t * 9) * .05);
       const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
-      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(0, clr0());
       g.addColorStop(.5, rarCol(rar, .55 * fade, t, 0));
-      g.addColorStop(1, "rgba(0,0,0,0)");
+      g.addColorStop(1, clr0());
       ctx.fillStyle = g;
       ctx.fillRect(cx - bw, 0, bw * 2, cy + base * 1.05);
       const g2 = ctx.createLinearGradient(cx - bw * .25, 0, cx + bw * .25, 0);
-      g2.addColorStop(0, "rgba(255,255,255,0)");
-      g2.addColorStop(.5, "rgba(255,255,255," + (.7 * fade * e) + ")");
-      g2.addColorStop(1, "rgba(255,255,255,0)");
+      g2.addColorStop(0, wht(0));
+      g2.addColorStop(.5, wht((.7 * fade * e)));
+      g2.addColorStop(1, wht(0));
       ctx.fillStyle = g2;
       ctx.fillRect(cx - bw * .25, 0, bw * .5, cy + base * 1.05);
       // 畫面四周泛光
       const v = ctx.createRadialGradient(cx, cy, Math.min(W, H) * .35, cx, cy, R * .75);
-      v.addColorStop(0, "rgba(0,0,0,0)");
+      v.addColorStop(0, clr0());
       v.addColorStop(1, rarCol(rar, .35 * fade * e, t, 3));
       ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
     });
@@ -576,7 +650,7 @@ function stageBurst(W, H, p, t, seg, fade){
 
   additive(() => {
     // 核心爆光
-    glowBlob(cx, cy, R * (.3 + e * .5) * power, "rgba(255,255,255," + (.95 * out) + ")", rarCol(rar, .6 * out, t, 0));
+    glowBlob(cx, cy, R * (.3 + e * .5) * power, wht((.95 * out)), rarCol(rar, .6 * out, t, 0));
     // 放射光芒(慢慢轉)
     const rays = 14 + rank * 4;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * .25);
@@ -586,9 +660,9 @@ function stageBurst(W, H, p, t, seg, fade){
       const wd = s * (.012 + hash01(i, 33) * .03);
       ctx.save(); ctx.rotate(a);
       const g = ctx.createLinearGradient(0, 0, len, 0);
-      g.addColorStop(0, "rgba(255,255,255," + (.75 * out) + ")");
+      g.addColorStop(0, wht((.75 * out)));
       g.addColorStop(.3, rarCol(rar, .45 * out, t, i));
-      g.addColorStop(1, "rgba(0,0,0,0)");
+      g.addColorStop(1, clr0());
       ctx.fillStyle = g;
       ctx.beginPath(); ctx.moveTo(0, -wd * .15); ctx.lineTo(len, -wd); ctx.lineTo(len, wd); ctx.lineTo(0, wd * .15); ctx.closePath(); ctx.fill();
       ctx.restore();
@@ -598,7 +672,7 @@ function stageBurst(W, H, p, t, seg, fade){
     [0, .12].forEach((d, k) => {
       const q = clamp((p - d) / .6, 0, 1); if(q <= 0 || q >= 1) return;
       const rr = R * .75 * easeOutCubic(q);
-      ctx.strokeStyle = k ? rarCol(rar, .6 * (1 - q), t, 5) : "rgba(255,255,255," + (.9 * (1 - q)) + ")";
+      ctx.strokeStyle = k ? rarCol(rar, .6 * (1 - q), t, 5) : wht((.9 * (1 - q)));
       ctx.lineWidth = s * (.03 * (1 - q) + .004);
       ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
     });
@@ -616,36 +690,37 @@ function stageBurst(W, H, p, t, seg, fade){
         glowBlob(x, y, len * 1.3, rarCol(rar, .35 * al, t, i), rarCol(rar, .1 * al, t, i));
         ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2 + p * (hash01(i, 45) - .5) * 8);
         const g = ctx.createLinearGradient(0, -len / 2, 0, len / 2);
-        g.addColorStop(0, "rgba(255,255,255," + al + ")");
+        g.addColorStop(0, wht(al));
         g.addColorStop(1, rarCol(rar, al * .8, t, i));
         ctx.fillStyle = g; shardPath(len, wid); ctx.fill();
+        if(TH().light){ ctx.strokeStyle = rarCol(rar, al, t, i); ctx.lineWidth = s * .003; ctx.stroke(); }
         ctx.restore();
       }
     } else {
       // 光柱:貫穿上下
       const bw = W * (.08 + .22 * (1 - e)) * power;
       const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
-      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(0, clr0());
       g.addColorStop(.5, rarCol(rar, .7 * out, t, 0));
-      g.addColorStop(1, "rgba(0,0,0,0)");
+      g.addColorStop(1, clr0());
       ctx.fillStyle = g; ctx.fillRect(cx - bw, 0, bw * 2, H);
       const g2 = ctx.createLinearGradient(cx - bw * .2, 0, cx + bw * .2, 0);
-      g2.addColorStop(0, "rgba(255,255,255,0)");
-      g2.addColorStop(.5, "rgba(255,255,255," + (.85 * out) + ")");
-      g2.addColorStop(1, "rgba(255,255,255,0)");
+      g2.addColorStop(0, wht(0));
+      g2.addColorStop(.5, wht((.85 * out)));
+      g2.addColorStop(1, wht(0));
       ctx.fillStyle = g2; ctx.fillRect(cx - bw * .2, 0, bw * .4, H);
     }
     // 火花
     for(let i = 0; i < 40 + rank * 15; i++){
       const a = hash01(i, 51) * Math.PI * 2, d = R * (.1 + hash01(i, 52) * .6) * e;
       const al = out * (.4 + hash01(i, 53) * .6);
-      glowBlob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, s * (.008 + hash01(i, 54) * .012), "rgba(255,255,255," + al + ")", rarCol(rar, al * .4, t, i));
+      glowBlob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, s * (.008 + hash01(i, 54) * .012), wht(al), rarCol(rar, al * .4, t, i));
     }
   });
   // 開頭閃白
   // 開頭閃光:中心最亮、往外帶稀有度色,很快退掉(不用整片灰白)
   const fl = Math.pow(1 - clamp(p / .16, 0, 1), 2);
-  if(fl > 0) additive(() => glowBlob(cx, cy, R * 1.1, "rgba(255,255,255," + fl + ")", rarCol(rar, fl * .55, t, 0)));
+  if(fl > 0) additive(() => glowBlob(cx, cy, R * 1.1, wht(fl), rarCol(rar, fl * .55, t, 0)));
 }
 
 /* ═══════════ 段落:line 台詞 ═══════════ */
@@ -667,14 +742,14 @@ function stageLine(W, H, p, t, seg, fade){
   const by = (H - boxH) / 2;
 
   roundRect(pad, by, boxW, boxH, W * .018);
-  ctx.fillStyle = "rgba(9,8,15,.70)"; ctx.fill();
-  ctx.strokeStyle = "rgba(255,255,255,.14)"; ctx.lineWidth = Math.max(1, W * .0016); ctx.stroke();
+  ctx.fillStyle = TH().panel; ctx.fill();
+  ctx.strokeStyle = TH().panelLine; ctx.lineWidth = Math.max(1, W * .0016); ctx.stroke();
   // 上緣一條稀有度細線
   ctx.fillStyle = paint(rar, pad, 0, pad + boxW, 0, t);
   ctx.fillRect(pad + W * .018, by, boxW - W * .036, Math.max(1.5, H * .0022));
 
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillStyle = "rgba(255,255,255,.95)";
+  ctx.fillStyle = TH().ink;
   const shown = txt.slice(0, Math.floor(txt.length * clamp(p / .6, 0, 1)));
   wrapText(shown, inner).slice(0, LINE_MAX_ROWS)
     .forEach((s, i) => ctx.fillText(s, W / 2, by + H * .028 + lh / 2 + i * lh));
@@ -693,7 +768,7 @@ function stageReveal(W, H, p, t, seg, fade){
     ctx.save();
     ctx.globalAlpha = fade;
     drawBlurred(card.img, W, H, H * (st.blur || 0) / 1000);
-    ctx.fillStyle = "rgba(6,5,12," + clamp((st.blurDim === undefined ? 46 : st.blurDim) / 100, 0, 1) + ")";
+    ctx.fillStyle = TH().dim;
     ctx.fillRect(0, 0, W, H);
     ctx.restore();
   }
@@ -717,7 +792,7 @@ function stageReveal(W, H, p, t, seg, fade){
         const len = ch * 1.1, wd = s * .05;
         const g = ctx.createLinearGradient(0, 0, len, 0);
         g.addColorStop(0, rarCol(rar, .28 * fade, t, i));
-        g.addColorStop(1, "rgba(0,0,0,0)");
+        g.addColorStop(1, clr0());
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, -wd); ctx.lineTo(len, wd); ctx.closePath(); ctx.fill();
         ctx.restore();
@@ -741,7 +816,7 @@ function stageReveal(W, H, p, t, seg, fade){
   drawCropped(ctx, card.img, -cw / 2, -ch / 2, cw, ch, card.crop);
   // 從光裡浮現:一開始整張是白光
   const white = 1 - clamp((p - .12) / .3, 0, 1);
-  if(white > 0){ ctx.fillStyle = "rgba(255,255,255," + white + ")"; ctx.fillRect(-cw / 2, -ch / 2, cw, ch); }
+  if(white > 0){ ctx.fillStyle = wht(white); ctx.fillRect(-cw / 2, -ch / 2, cw, ch); }
   // 反光掃過
   const gp = clamp((p - .38) / .28, 0, 1);
   if(gp > 0 && gp < 1){
@@ -749,9 +824,9 @@ function stageReveal(W, H, p, t, seg, fade){
     ctx.globalCompositeOperation = "lighter";
     ctx.translate(gx, 0); ctx.rotate(.35);
     const g = ctx.createLinearGradient(-cw * .18, 0, cw * .18, 0);
-    g.addColorStop(0, "rgba(255,255,255,0)");
-    g.addColorStop(.5, "rgba(255,255,255,.55)");
-    g.addColorStop(1, "rgba(255,255,255,0)");
+    g.addColorStop(0, wht(0));
+    g.addColorStop(.5, wht(.55));
+    g.addColorStop(1, wht(0));
     ctx.fillStyle = g; ctx.fillRect(-cw * .18, -ch, cw * .36, ch * 2);
   }
   ctx.restore();
@@ -762,7 +837,7 @@ function stageReveal(W, H, p, t, seg, fade){
   ctx.lineWidth = cw * .016;
   ctx.stroke();
   roundRect(-cw / 2 + cw * .028, -ch / 2 + cw * .028, cw - cw * .056, ch - cw * .056, cw * .035);
-  ctx.strokeStyle = "rgba(255,255,255,.35)";
+  ctx.strokeStyle = wht(.35);
   ctx.lineWidth = cw * .004;
   ctx.stroke();
 
@@ -789,7 +864,7 @@ function stageReveal(W, H, p, t, seg, fade){
     ctx.globalAlpha = a;
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const ny = cy + ch / 2 + H * .055;
-    ctx.fillStyle = "#F2EEF8";
+    ctx.fillStyle = TH().ink;
     // 名稱太長就自動縮字級,再不夠才截斷,不讓它衝出畫面
     let nm = card.name || "未命名", fs = H * .038;
     const maxNameW = W * .86;
@@ -798,7 +873,7 @@ function stageReveal(W, H, p, t, seg, fade){
     while(ctx.measureText(nm).width > maxNameW && fs > H * .020){ fs -= H * .0015; setFont(); }
     while(nm.length > 2 && ctx.measureText(nm + "…").width > maxNameW) nm = nm.slice(0, -1);
     if(nm !== (card.name || "未命名")) nm += "…";
-    ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = H * .01;
+    ctx.shadowColor = TH().shadow; ctx.shadowBlur = H * .01;
     ctx.fillText(nm, W / 2, ny);
     ctx.shadowBlur = 0;
 
@@ -832,10 +907,11 @@ function stageSummary(W, H, p, t, seg, fade){
   const dur = Math.max(.0001, seg.t1 - seg.t0), lt = p * dur;
 
   // 背景:最高稀有度卡圖模糊 + 壓暗 + 稀有度光
+  // 底:跟隨風格的主題底,再淡淡疊一層最高稀有度卡圖的模糊色
+  drawBg(W, H, 0);
   if(top.card.img){
-    ctx.save(); ctx.globalAlpha = fade;
-    drawBlurred(top.card.img, W, H, H * .045);
-    ctx.fillStyle = "rgba(6,5,12,.72)"; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.globalAlpha = fade * (TH().light ? .16 : .2);
+    drawBlurred(top.card.img, W, H, H * .06);
     ctx.restore();
   }
   additive(() => {
@@ -862,12 +938,12 @@ function stageSummary(W, H, p, t, seg, fade){
   ctx.globalAlpha = ta;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const ty = y0 - titleH * .55;
-  ctx.fillStyle = rarCol(top.rar, .9, t, 0);
+  ctx.fillStyle = TH().light ? TH().sub : rarCol(top.rar, .9, t, 0);
   ctx.font = "500 " + (s * .026) + "px 'Fraunces',serif";
   const sub = "S U M M O N   R E S U L T";
   ctx.fillText(sub, W / 2, ty - s * .05);
-  ctx.fillStyle = "#F4F1FA";
-  ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = s * .02;
+  ctx.fillStyle = TH().ink;
+  ctx.shadowColor = TH().shadow; ctx.shadowBlur = s * .02;
   ctx.font = textFont(s * .06);
   ctx.fillText("本次結果", W / 2, ty + s * .012);
   ctx.shadowBlur = 0;
@@ -905,7 +981,7 @@ function stageSummary(W, H, p, t, seg, fade){
     roundRect(-cw / 2, -chh / 2, cw, chh, cw * .06); ctx.clip();
     drawCropped(ctx, it.card.img, -cw / 2, -chh / 2, cw, chh, it.card.crop);
     const white = 1 - clamp((a - .3) / .5, 0, 1);
-    if(white > 0){ ctx.fillStyle = "rgba(255,255,255," + white + ")"; ctx.fillRect(-cw / 2, -chh / 2, cw, chh); }
+    if(white > 0){ ctx.fillStyle = wht(white); ctx.fillRect(-cw / 2, -chh / 2, cw, chh); }
     // SSR 以上:週期性反光
     if(rank >= 2){
       const gp = ((lt * .5 + i * .13) % 1.6) / 1.6 * 1.6 - .3;
@@ -913,7 +989,7 @@ function stageSummary(W, H, p, t, seg, fade){
         ctx.globalCompositeOperation = "lighter";
         ctx.translate(lerp(-cw, cw, gp), 0); ctx.rotate(.35);
         const g = ctx.createLinearGradient(-cw * .15, 0, cw * .15, 0);
-        g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.5, "rgba(255,255,255,.45)"); g.addColorStop(1, "rgba(255,255,255,0)");
+        g.addColorStop(0, wht(0)); g.addColorStop(.5, wht(.45)); g.addColorStop(1, wht(0));
         ctx.fillStyle = g; ctx.fillRect(-cw * .15, -chh, cw * .3, chh * 2);
       }
     }
@@ -946,7 +1022,7 @@ function stageSummary(W, H, p, t, seg, fade){
       ctx.save();
       ctx.globalAlpha = na;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillStyle = "rgba(244,241,250,.92)";
+      ctx.fillStyle = TH().ink;
       let fs = Math.min(nameH * .5, cw * .16), nm = it.card.name || "未命名";
       ctx.font = textFont(fs);
       while(nm.length > 1 && ctx.measureText(nm).width > cw * 1.05) nm = nm.slice(0, -1);
@@ -971,9 +1047,9 @@ function stageSummary(W, H, p, t, seg, fade){
     const py = y0 + gridH + statH * .55;
     counts.forEach((x, k) => {
       roundRect(px, py - ph / 2, ws[k], ph, ph / 2);
-      ctx.fillStyle = "rgba(10,9,18,.55)"; ctx.fill();
+      ctx.fillStyle = TH().pill; ctx.fill();
       ctx.strokeStyle = paint(x[0], px, 0, px + ws[k], 0, t); ctx.lineWidth = Math.max(1, s * .0025); ctx.stroke();
-      ctx.fillStyle = rarCol(x[0], 1, t, k);
+      ctx.fillStyle = TH().light ? TH().ink : rarCol(x[0], 1, t, k);
       ctx.fillText(x[0].label + "  ×" + x[1], px + ws[k] / 2, py + s * .002);
       px += ws[k] + s * .02;
     });
@@ -984,6 +1060,7 @@ function stageSummary(W, H, p, t, seg, fade){
 /* ═══════════ render:預覽與錄製唯一的畫圖路徑 ═══════════ */
 function render(ctx, t){
   const W = S.canvas.w, H = S.canvas.h;
+  curT = t;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, W, H);
@@ -1476,7 +1553,7 @@ $("#bgTypeSeg").onclick = e => {
   const b = e.target.closest("button"); if(!b) return;
   segPick($("#bgTypeSeg"), b.dataset.v, v => {
     S.bg.type = v;
-    $("#bgColorField").hidden = v !== "color";
+    $("#bgColorField").hidden = true;
     $("#bgImgField").hidden = v !== "image";
     dirty = true;
   });
@@ -1521,6 +1598,12 @@ $("#paceSeg").onclick = e => {
 $("#shapeSeg").onclick = e => {
   const b = e.target.closest("button"); if(!b) return;
   segPick($("#shapeSeg"), b.dataset.v, v => { S.flow.stages.charge.shape = v; dirty = true; });
+};
+$("#themeGrid").onclick = e => {
+  const b = e.target.closest("button"); if(!b) return;
+  S.theme = b.dataset.v;
+  $$("#themeGrid button").forEach(x => x.classList.toggle("on", x === b));
+  dirty = true;
 };
 $("#fontGrid").onclick = e => {
   const b = e.target.closest("button"); if(!b) return;
@@ -1667,6 +1750,7 @@ function serialize(withImages){
     })),
     sequence: S.sequence.map(e => ({ cardId: e.cardId, omenLevel: e.omenLevel })),
     flow: JSON.parse(JSON.stringify(S.flow)),
+    theme: S.theme,
     text: { font: S.text.font },
     export: { fps: S.export.fps }
   };
@@ -1708,7 +1792,8 @@ async function deserialize(o){
     applyPace(PACE[o.flow.pace] ? o.flow.pace : "std");
   }
   if(o.export && o.export.fps) S.export.fps = o.export.fps;
-  S.text.font = o.text && FONTS[o.text.font] ? o.text.font : "serif";   // 舊檔原本是明體
+  S.text.font = o.text && FONTS[o.text.font] ? o.text.font : "serif";
+  S.theme = THEMES[o.theme] ? o.theme : "star";   // 舊檔原本是明體
   syncInputs(); renderCards(); renderSeq(); rebuild();
   status(missing ? "已匯入,有 " + missing + " 張缺圖片,重新上傳同檔名即可接回" : "已匯入設定");
 }
@@ -1755,7 +1840,7 @@ function syncInputs(){
   segPick($("#presetSeg"), S.canvas.preset);
   $("#fps").value = String(S.export.fps);
   segPick($("#bgTypeSeg"), S.bg.type);
-  $("#bgColorField").hidden = S.bg.type !== "color";
+  $("#bgColorField").hidden = true;
   $("#bgImgField").hidden = S.bg.type !== "image";
   $("#bgColor").value = S.bg.color;
   $("#vignette").value = Math.round(S.bg.vignette * 100);
@@ -1767,6 +1852,7 @@ function syncInputs(){
   segPick($("#paceSeg"), S.flow.pace);
   $("#modeHint").textContent = MODE_HINT[S.flow.mode];
   $$("#fontGrid button").forEach(x => x.classList.toggle("on", x.dataset.v === S.text.font));
+  $$("#themeGrid button").forEach(x => x.classList.toggle("on", x.dataset.v === S.theme));
   loadFont(S.text.font);
 }
 
