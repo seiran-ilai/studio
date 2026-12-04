@@ -814,54 +814,171 @@ function stageReveal(W, H, p, t, seg, fade){
 }
 
 /* ═══════════ 段落:summary 一覽 ═══════════ */
+/* 版面:標題 → 卡片格(最後一排置中)→ 稀有度統計
+   背景用本次最高稀有度那張卡模糊鋪底,卡片依序翻面登場 */
+function summaryCols(n, W, H){
+  const land = W > H * 1.1;
+  if(n <= 3) return n;
+  if(n === 4) return land ? 4 : 2;
+  if(n <= 6) return 3;
+  if(n <= 8) return 4;
+  return 5;
+}
 function stageSummary(W, H, p, t, seg, fade){
-  const n = TL.items.length;
-  const cols = n === 10 ? 5 : Math.ceil(Math.sqrt(n));
-  const rows = Math.ceil(n / cols);
-  const gap = W * .018;
-  const availW = W * .86, availH = H * .60;
-  let cw = (availW - gap * (cols - 1)) / cols;
-  let chh = cw * 1.5;
-  if(chh * rows + gap * (rows - 1) > availH){
-    chh = (availH - gap * (rows - 1)) / rows;
-    cw = chh / 1.5;
-  }
-  const totalW = cols * cw + (cols - 1) * gap, totalH = rows * chh + (rows - 1) * gap;
-  const x0 = (W - totalW) / 2, y0 = H / 2 - totalH / 2 + H * .03;
+  const items = TL.items, n = items.length;
+  const s = Math.min(W, H);
+  const rankOf = it => Math.max(0, S.rarities.findIndex(r => r.id === it.rar.id));
+  const top = items.reduce((m, it) => rankOf(it) > rankOf(m) ? it : m, items[0]);
   const dur = Math.max(.0001, seg.t1 - seg.t0), lt = p * dur;
 
-  ctx.save();
-  ctx.globalAlpha = fade;
-  ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  ctx.fillStyle = "rgba(255,255,255,.86)";
-  ctx.font = textFont(H * .034);
-  ctx.fillText("本次結果 · " + n + " 張", W / 2, y0 - H * .055);
-  ctx.restore();
-
-  TL.items.forEach((it, i) => {
-    const a = clamp((lt - i * .06) / .35, 0, 1);
-    if(a <= 0) return;
-    const rar = it.rar;
-    const x = x0 + (i % cols) * (cw + gap), y = y0 + Math.floor(i / cols) * (chh + gap);
-    const hi = S.rarities.findIndex(r => r.id === rar.id) >= 2;
-    ctx.save();
-    ctx.globalAlpha = fade * a;
-    ctx.translate(x + cw / 2, y + chh / 2);
-    ctx.scale(lerp(.86, 1, easeOutCubic(a)), lerp(.86, 1, easeOutCubic(a)));
-    if(hi){ ctx.shadowColor = hexA(rar.glow, .8); ctx.shadowBlur = Math.min(W, H) * .022; }
-    roundRect(-cw / 2, -chh / 2, cw, chh, cw * .07);
-    ctx.fillStyle = "#14121C"; ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.save();
-    roundRect(-cw / 2, -chh / 2, cw, chh, cw * .07); ctx.clip();
-    drawCropped(ctx, it.card.img, -cw / 2, -chh / 2, cw, chh, it.card.crop);
+  // 背景:最高稀有度卡圖模糊 + 壓暗 + 稀有度光
+  if(top.card.img){
+    ctx.save(); ctx.globalAlpha = fade;
+    drawBlurred(top.card.img, W, H, H * .045);
+    ctx.fillStyle = "rgba(6,5,12,.72)"; ctx.fillRect(0, 0, W, H);
     ctx.restore();
-    roundRect(-cw / 2, -chh / 2, cw, chh, cw * .07);
-    ctx.strokeStyle = paint(rar, -cw / 2, -chh / 2, cw / 2, chh / 2, t);
-    ctx.lineWidth = cw * .022;
-    ctx.stroke();
+  }
+  additive(() => {
+    glowBlob(W / 2, H * .5, Math.max(W, H) * .55, rarCol(top.rar, .16 * fade, t, 0), rarCol(top.rar, .05 * fade, t, 1));
+    aetherMotes(W / 2, H / 2, Math.max(W, H) * .6, t, 40, top.rar, fade * .5, .2);
+  });
+
+  // 版面計算
+  const cols = summaryCols(n, W, H), rows = Math.ceil(n / cols);
+  const gap = s * .03, nameH = s * .05;
+  const availW = W * .9, availH = H * (W > H ? .56 : .5);
+  let cw = (availW - gap * (cols - 1)) / cols, chh = cw * 1.5;
+  if((chh + nameH) * rows + gap * (rows - 1) > availH){
+    chh = (availH - gap * (rows - 1)) / rows - nameH;
+    cw = chh / 1.5;
+  }
+  const gridH = rows * (chh + nameH) + (rows - 1) * gap;
+  const titleH = s * .17, statH = s * .1;
+  const y0 = (H - (titleH + gridH + statH)) / 2 + titleH;
+
+  // 標題
+  const ta = clamp(lt / .4, 0, 1) * fade;
+  ctx.save();
+  ctx.globalAlpha = ta;
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  const ty = y0 - titleH * .55;
+  ctx.fillStyle = rarCol(top.rar, .9, t, 0);
+  ctx.font = "500 " + (s * .026) + "px 'Fraunces',serif";
+  const sub = "S U M M O N   R E S U L T";
+  ctx.fillText(sub, W / 2, ty - s * .05);
+  ctx.fillStyle = "#F4F1FA";
+  ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = s * .02;
+  ctx.font = textFont(s * .06);
+  ctx.fillText("本次結果", W / 2, ty + s * .012);
+  ctx.shadowBlur = 0;
+  // 兩側細線 + 菱形
+  const lw = s * .2 * easeOutCubic(clamp(lt / .6, 0, 1)), tw = ctx.measureText("本次結果").width / 2 + s * .04;
+  ctx.strokeStyle = rarCol(top.rar, .7, t, 1); ctx.lineWidth = Math.max(1, s * .0025);
+  [-1, 1].forEach(d => {
+    ctx.beginPath(); ctx.moveTo(W / 2 + d * tw, ty + s * .012); ctx.lineTo(W / 2 + d * (tw + lw), ty + s * .012); ctx.stroke();
+    ctx.save(); ctx.translate(W / 2 + d * (tw + lw + s * .012), ty + s * .012); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = rarCol(top.rar, .9, t, 2); ctx.fillRect(-s * .006, -s * .006, s * .012, s * .012);
     ctx.restore();
   });
+  ctx.restore();
+
+  // 卡片:依序翻面登場
+  items.forEach((it, i) => {
+    const r = Math.floor(i / cols), inRow = Math.min(cols, n - r * cols), c = i % cols;
+    const rowW = inRow * cw + (inRow - 1) * gap;
+    const x = (W - rowW) / 2 + c * (cw + gap) + cw / 2;
+    const y = y0 + r * (chh + nameH + gap) + chh / 2;
+    const a = clamp((lt - .25 - i * .09) / .32, 0, 1);
+    if(a <= 0) return;
+    const rar = it.rar, rank = rankOf(it);
+    const flip = Math.sin(easeOutCubic(a) * Math.PI / 2);
+
+    if(rank >= 1) additive(() => glowBlob(x, y, cw * (.9 + rank * .18), rarCol(rar, (.18 + rank * .07) * fade * a, t, i), rarCol(rar, .05 * fade * a, t, i)));
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(x, y + (1 - easeOutCubic(a)) * s * .03);
+    ctx.scale(Math.max(.02, flip), 1);
+    roundRect(-cw / 2, -chh / 2, cw, chh, cw * .06);
+    ctx.fillStyle = "#14121C"; ctx.fill();
+    ctx.save();
+    roundRect(-cw / 2, -chh / 2, cw, chh, cw * .06); ctx.clip();
+    drawCropped(ctx, it.card.img, -cw / 2, -chh / 2, cw, chh, it.card.crop);
+    const white = 1 - clamp((a - .3) / .5, 0, 1);
+    if(white > 0){ ctx.fillStyle = "rgba(255,255,255," + white + ")"; ctx.fillRect(-cw / 2, -chh / 2, cw, chh); }
+    // SSR 以上:週期性反光
+    if(rank >= 2){
+      const gp = ((lt * .5 + i * .13) % 1.6) / 1.6 * 1.6 - .3;
+      if(gp > 0 && gp < 1){
+        ctx.globalCompositeOperation = "lighter";
+        ctx.translate(lerp(-cw, cw, gp), 0); ctx.rotate(.35);
+        const g = ctx.createLinearGradient(-cw * .15, 0, cw * .15, 0);
+        g.addColorStop(0, "rgba(255,255,255,0)"); g.addColorStop(.5, "rgba(255,255,255,.45)"); g.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = g; ctx.fillRect(-cw * .15, -chh, cw * .3, chh * 2);
+      }
+    }
+    ctx.restore();
+    roundRect(-cw / 2, -chh / 2, cw, chh, cw * .06);
+    ctx.strokeStyle = paint(rar, -cw / 2, -chh / 2, cw / 2, chh / 2, t);
+    ctx.lineWidth = Math.max(2, cw * .025);
+    ctx.stroke();
+    // 左上稀有度角標
+    const bh = cw * .15, bw = Math.max(cw * .3, bh * (rar.label.length * .55 + .9));
+    roundRect(-cw / 2 + cw * .05, -chh / 2 + cw * .05, bw, bh, bh * .3);
+    ctx.fillStyle = paint(rar, -cw / 2, 0, -cw / 2 + bw, 0, t); ctx.fill();
+    ctx.fillStyle = "#15131E";
+    ctx.font = "700 " + (bh * .6) + "px 'Noto Sans TC',sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(rar.label, -cw / 2 + cw * .05 + bw / 2, -chh / 2 + cw * .05 + bh / 2 + bh * .03);
+    if(it.card.isNew){
+      const nb = cw * .1;
+      ctx.fillStyle = "#E9C34A";
+      roundRect(cw / 2 - cw * .05 - nb * 3, -chh / 2 + cw * .05, nb * 3, nb * 1.3, nb * .35); ctx.fill();
+      ctx.fillStyle = "#1A160B";
+      ctx.font = "700 " + (nb * .85) + "px 'Noto Sans TC',sans-serif";
+      ctx.fillText("NEW", cw / 2 - cw * .05 - nb * 1.5, -chh / 2 + cw * .05 + nb * .68);
+    }
+    ctx.restore();
+
+    // 卡名
+    const na = clamp((a - .5) / .5, 0, 1) * fade;
+    if(na > 0){
+      ctx.save();
+      ctx.globalAlpha = na;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = "rgba(244,241,250,.92)";
+      let fs = Math.min(nameH * .5, cw * .16), nm = it.card.name || "未命名";
+      ctx.font = textFont(fs);
+      while(nm.length > 1 && ctx.measureText(nm).width > cw * 1.05) nm = nm.slice(0, -1);
+      if(nm !== (it.card.name || "未命名")) nm = nm.slice(0, -1) + "…";
+      ctx.fillText(nm, x, y + chh / 2 + nameH * .55);
+      ctx.restore();
+    }
+  });
+
+  // 稀有度統計
+  const sa = clamp((lt - .4 - n * .09) / .4, 0, 1) * fade;
+  if(sa > 0){
+    const counts = S.rarities.map(r => [r, items.filter(it => it.rar.id === r.id).length]).filter(x => x[1] > 0).reverse();
+    ctx.save();
+    ctx.globalAlpha = sa;
+    ctx.font = "600 " + (s * .026) + "px 'Noto Sans TC',sans-serif";
+    ctx.textBaseline = "middle"; ctx.textAlign = "center";
+    const ph = s * .05, pads = s * .03;
+    const ws = counts.map(x => ctx.measureText(x[0].label + "  ×" + x[1]).width + pads * 2);
+    const total = ws.reduce((a2, b2) => a2 + b2, 0) + (ws.length - 1) * s * .02;
+    let px = W / 2 - total / 2;
+    const py = y0 + gridH + statH * .55;
+    counts.forEach((x, k) => {
+      roundRect(px, py - ph / 2, ws[k], ph, ph / 2);
+      ctx.fillStyle = "rgba(10,9,18,.55)"; ctx.fill();
+      ctx.strokeStyle = paint(x[0], px, 0, px + ws[k], 0, t); ctx.lineWidth = Math.max(1, s * .0025); ctx.stroke();
+      ctx.fillStyle = rarCol(x[0], 1, t, k);
+      ctx.fillText(x[0].label + "  ×" + x[1], px + ws[k] / 2, py + s * .002);
+      px += ws[k] + s * .02;
+    });
+    ctx.restore();
+  }
 }
 
 /* ═══════════ render:預覽與錄製唯一的畫圖路徑 ═══════════ */
@@ -877,7 +994,8 @@ function render(ctx, t){
   }
   const seg = segAt(clamp(t, 0, TL.total - .0001));
   const p = clamp((t - seg.t0) / Math.max(.0001, seg.t1 - seg.t0), 0, 1);
-  const fade = clamp(Math.min(p / .12, (1 - p) / .12), 0, 1);
+  // 結算是最後一段,停在畫面上不淡出
+  const fade = seg.kind === "summary" ? clamp(p / .12, 0, 1) : clamp(Math.min(p / .12, (1 - p) / .12), 0, 1);
 
   // 預兆 / 爆發的畫面搖動
   let shake = 0;
