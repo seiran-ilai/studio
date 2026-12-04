@@ -903,20 +903,14 @@ function stageSummary(W, H, p, t, seg, fade){
   const items = TL.items, n = items.length;
   const s = Math.min(W, H);
   const rankOf = it => Math.max(0, S.rarities.findIndex(r => r.id === it.rar.id));
-  const top = items.reduce((m, it) => rankOf(it) > rankOf(m) ? it : m, items[0]);
   const dur = Math.max(.0001, seg.t1 - seg.t0), lt = p * dur;
 
   // 背景:最高稀有度卡圖模糊 + 壓暗 + 稀有度光
-  // 底:跟隨風格的主題底,再淡淡疊一層最高稀有度卡圖的模糊色
-  drawBg(W, H, 0);
-  if(top.card.img){
-    ctx.save(); ctx.globalAlpha = fade * (TH().light ? .16 : .2);
-    drawBlurred(top.card.img, W, H, H * .06);
-    ctx.restore();
-  }
+  // 底:只用風格主題的顏色(不再疊卡圖模糊色,避免整片被卡圖染色)
+  const tr = { color: TH().aether, glow: TH().aetherGlow };
   additive(() => {
-    glowBlob(W / 2, H * .5, Math.max(W, H) * .55, rarCol(top.rar, .16 * fade, t, 0), rarCol(top.rar, .05 * fade, t, 1));
-    aetherMotes(W / 2, H / 2, Math.max(W, H) * .6, t, 40, top.rar, fade * .5, .2);
+    glowBlob(W / 2, H * .5, Math.max(W, H) * .55, rarCol(tr, .14 * fade, t, 0), rarCol(tr, .04 * fade, t, 1));
+    aetherMotes(W / 2, H / 2, Math.max(W, H) * .6, t, 40, tr, fade * .5, .2);
   });
 
   // 版面計算
@@ -938,7 +932,7 @@ function stageSummary(W, H, p, t, seg, fade){
   ctx.globalAlpha = ta;
   ctx.textAlign = "center"; ctx.textBaseline = "middle";
   const ty = y0 - titleH * .55;
-  ctx.fillStyle = TH().light ? TH().sub : rarCol(top.rar, .9, t, 0);
+  ctx.fillStyle = TH().sub;
   ctx.font = "500 " + (s * .026) + "px 'Fraunces',serif";
   const sub = "S U M M O N   R E S U L T";
   ctx.fillText(sub, W / 2, ty - s * .05);
@@ -949,11 +943,11 @@ function stageSummary(W, H, p, t, seg, fade){
   ctx.shadowBlur = 0;
   // 兩側細線 + 菱形
   const lw = s * .2 * easeOutCubic(clamp(lt / .6, 0, 1)), tw = ctx.measureText("本次結果").width / 2 + s * .04;
-  ctx.strokeStyle = rarCol(top.rar, .7, t, 1); ctx.lineWidth = Math.max(1, s * .0025);
+  ctx.strokeStyle = rarCol(tr, .7, t, 1); ctx.lineWidth = Math.max(1, s * .0025);
   [-1, 1].forEach(d => {
     ctx.beginPath(); ctx.moveTo(W / 2 + d * tw, ty + s * .012); ctx.lineTo(W / 2 + d * (tw + lw), ty + s * .012); ctx.stroke();
     ctx.save(); ctx.translate(W / 2 + d * (tw + lw + s * .012), ty + s * .012); ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = rarCol(top.rar, .9, t, 2); ctx.fillRect(-s * .006, -s * .006, s * .012, s * .012);
+    ctx.fillStyle = rarCol(tr, .9, t, 2); ctx.fillRect(-s * .006, -s * .006, s * .012, s * .012);
     ctx.restore();
   });
   ctx.restore();
