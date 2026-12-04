@@ -18,10 +18,10 @@ let ctx = cv.getContext("2d");
 /* ═══════════ 狀態 ═══════════ */
 // 稀有度固定:R 藍、SR 紫、SSR 金、UR 彩虹
 const RARITIES = [
-  { id: "R",   label: "R",   color: "#5AA9F0", glow: "#C4E4FF", burst: "beam",    dur: 1.2 },
-  { id: "SR",  label: "SR",  color: "#B07CF0", glow: "#E2CCFF", burst: "beam",    dur: 2.2 },
-  { id: "SSR", label: "SSR", color: "#F0C24B", glow: "#FFE9A8", burst: "shatter", dur: 4.0 },
-  { id: "UR",  label: "UR",  color: "rainbow", glow: "#FFFFFF", burst: "shatter", dur: 5.5 }
+  { id: "R",   label: "R",   color: "#5AA9F0", glow: "#C4E4FF", burst: "beam",    dur: 3.2 },
+  { id: "SR",  label: "SR",  color: "#B07CF0", glow: "#E2CCFF", burst: "beam",    dur: 3.8 },
+  { id: "SSR", label: "SSR", color: "#F0C24B", glow: "#FFE9A8", burst: "shatter", dur: 5.0 },
+  { id: "UR",  label: "UR",  color: "rainbow", glow: "#FFFFFF", burst: "shatter", dur: 6.0 }
 ];
 const S = {
   canvas: { preset: "9:16", w: 1080, h: 1920 },
@@ -147,6 +147,7 @@ function hash01(i, k){
 function uid(){ return Math.random().toString(36).slice(2, 9); }   // 只用在建立資料,不在 render 路徑
 function clamp(v, a, b){ return v < a ? a : v > b ? b : v; }
 function lerp(a, b, t){ return a + (b - a) * t; }
+function easeInOutCubic(x){ return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
 function easeOutCubic(t){ return 1 - Math.pow(1 - t, 3); }
 function easeOutBack(t){ const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
 
@@ -1037,25 +1038,70 @@ function stageReveal(W, H, p, t, seg, fade){
     ctx.restore();
   }
 
+  // 先完整展示整張截圖(SS),再收進卡框變成卡面
+  //   0   ~ .42 完整圖片:白光淡入 + 緩慢推近
+  //   .42 ~ .6  變形:圖片從完整版面縮放、裁切成卡片
+  //   .6  ~ 1   卡面:外框、水晶、名牌淡入,反光掃過
   const ch = Math.min(H * .64, W * 1.12), cw = ch / 1.5;
   const rank = Math.max(0, S.rarities.findIndex(r => r.id === rar.id));
   const s = Math.min(W, H);
-  const pin = clamp(p / .34, 0, 1);                       // 登場進度
-  const cy = H * .47 + (1 - easeOutCubic(pin)) * H * .05;
-  const flip = Math.sin(easeOutCubic(pin) * Math.PI / 2); // 翻面:寬度 0 → 1
-  const sc = lerp(.9, 1, easeOutBack(pin));
+  const cy = H * .47;
+  const img = card.img;
+  const mp = easeInOutCubic(clamp((p - .42) / .18, 0, 1));   // 變形進度
+  const cf = clamp((p - .58) / .1, 0, 1);                      // 卡面淡入
+
+  if(img){
+    const iw = img.width, ih = img.height;
+    // 起點:整張圖 contain 在畫面裡
+    const fk = Math.min(W * .94 / iw, H * .84 / ih);
+    const push = 1 + .035 * easeOutCubic(clamp(p / .42, 0, 1));          // 緩慢推近
+    const d0w = iw * fk * push, d0h = ih * fk * push;
+    const d0 = [W / 2 - d0w / 2, H * .47 - d0h / 2, d0w, d0h];
+    // 終點:卡片位置 + 卡片裁切範圍
+    const d1 = [W / 2 - cw / 2, cy - ch / 2, cw, ch];
+    const cr = card.crop || defaultCrop(), z = cr.zoom || 1;
+    const k = Math.max(cw / iw, ch / ih) * z;
+    const dw = iw * k, dh = ih * k;
+    const mx = Math.max(0, (dw - cw) / 2), my = Math.max(0, (dh - ch) / 2);
+    const ox = clamp((cr.x || 0) * cw, -mx, mx), oy = clamp((cr.y || 0) * ch, -my, my);
+    const s1 = [-((cw - dw) / 2 + ox) / k, -((ch - dh) / 2 + oy) / k, cw / k, ch / k];
+    const s0 = [0, 0, iw, ih];
+    const L = (u, v) => u.map((x, j) => lerp(x, v[j], mp));
+    const dd = L(d0, d1);
+    // 來源框跟著目的框的比例走,避免變形時拉伸
+    const scx = lerp(s0[0] + s0[2] / 2, s1[0] + s1[2] / 2, mp), scy = lerp(s0[1] + s0[3] / 2, s1[1] + s1[3] / 2, mp);
+    let sh2 = lerp(s0[3], s1[3], mp), sw2 = sh2 * dd[2] / dd[3];
+    if(sw2 > iw){ sw2 = iw; sh2 = sw2 * dd[3] / dd[2]; }
+
+    if(cf < 1){
+      ctx.save();
+      ctx.globalAlpha = fade * (1 - cf);
+      ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = s * .04;
+      ctx.drawImage(img, clamp(scx - sw2 / 2, 0, iw - sw2), clamp(scy - sh2 / 2, 0, ih - sh2), sw2, sh2, dd[0], dd[1], dd[2], dd[3]);
+      ctx.shadowBlur = 0;
+      // 完整圖片的細白框(變形時漸隱)
+      ctx.strokeStyle = "rgba(255,255,255," + (.55 * (1 - mp)) + ")";
+      ctx.lineWidth = Math.max(1, s * .003);
+      ctx.strokeRect(dd[0], dd[1], dd[2], dd[3]);
+      // 開場白光
+      const white = 1 - clamp(p / .16, 0, 1);
+      if(white > 0){ ctx.fillStyle = "rgba(255,255,255," + white + ")"; ctx.fillRect(dd[0], dd[1], dd[2], dd[3]); }
+      ctx.restore();
+    }
+  }
+  if(cf <= 0) return;
 
   // 卡片背後的光暈與光芒(稀有度越高越強)
   additive(() => {
-    const breathe = 1 + Math.sin(t * 2.2) * .06;
-    glowBlob(W / 2, cy, ch * (.75 + rank * .12) * breathe, rarCol(rar, (.22 + rank * .08) * fade, t, 0), rarCol(rar, (.08 + rank * .03) * fade, t, 1));
+    const breathe = 1 + Math.sin(t * 2.2) * .06, a = fade * cf;
+    glowBlob(W / 2, cy, ch * (.75 + rank * .12) * breathe, rarCol(rar, (.22 + rank * .08) * a, t, 0), rarCol(rar, (.08 + rank * .03) * a, t, 1));
     if(rank >= 2){
       ctx.save(); ctx.translate(W / 2, cy); ctx.rotate(t * .15);
       for(let i = 0; i < 12; i++){
         ctx.save(); ctx.rotate(i * Math.PI / 6);
         const len = ch * 1.1, wd = s * .05;
         const g = ctx.createLinearGradient(0, 0, len, 0);
-        g.addColorStop(0, rarCol(rar, .28 * fade, t, i));
+        g.addColorStop(0, rarCol(rar, .28 * a, t, i));
         g.addColorStop(1, clr0());
         ctx.fillStyle = g;
         ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, -wd); ctx.lineTo(len, wd); ctx.closePath(); ctx.fill();
@@ -1063,19 +1109,19 @@ function stageReveal(W, H, p, t, seg, fade){
       }
       ctx.restore();
     }
-    if(rank >= 1) risingSparks(W / 2, cy, cw * 1.6, ch * 1.4, t, 14 + rank * 10, rar, fade * .9);
+    if(rank >= 1) risingSparks(W / 2, cy, cw * 1.6, ch * 1.4, t, 14 + rank * 10, rar, a * .9);
   });
 
   ctx.save();
-  ctx.globalAlpha = fade;
+  ctx.globalAlpha = fade * cf;
   ctx.translate(W / 2, cy);
-  ctx.scale(sc * Math.max(.02, flip), sc);
-
+  const pop = 1 + .03 * Math.sin(clamp((p - .58) / .14, 0, 1) * Math.PI);   // 卡面成形時輕輕一彈
+  ctx.scale(pop, pop);
   drawCardFace(card, rar, cw, ch, t, {
     detail: true,
-    white: 1 - clamp((p - .12) / .3, 0, 1),
-    glint: clamp((p - .38) / .28, 0, 1),
-    showNew: flip > .9
+    white: .6 * (1 - cf),
+    glint: clamp((p - .68) / .18, 0, 1),
+    showNew: true
   });
   ctx.restore();
 }
