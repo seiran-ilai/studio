@@ -16,6 +16,13 @@ const cv = $("#stage");
 const ctx = cv.getContext("2d");
 
 /* ═══════════ 狀態 ═══════════ */
+// 稀有度固定:R 藍、SR 紫、SSR 金、UR 彩虹
+const RARITIES = [
+  { id: "R",   label: "R",   color: "#5AA9F0", glow: "#C4E4FF", burst: "beam",    dur: 1.2 },
+  { id: "SR",  label: "SR",  color: "#B07CF0", glow: "#E2CCFF", burst: "beam",    dur: 2.2 },
+  { id: "SSR", label: "SSR", color: "#F0C24B", glow: "#FFE9A8", burst: "shatter", dur: 4.0 },
+  { id: "UR",  label: "UR",  color: "rainbow", glow: "#FFFFFF", burst: "shatter", dur: 5.5 }
+];
 const S = {
   canvas: { preset: "9:16", w: 1080, h: 1920 },
   seed: 20260902,
@@ -24,21 +31,15 @@ const S = {
   // 卡片庫:{ id, name, fileName, rarityId, img, imgSrc, crop, isNew, line }
   cards: [],
 
-  rarities: [
-    { id: "R",   label: "R",   color: "#8FA3B8", glow: "#B9CBDC", burst: "beam",    dur: 1.2 },
-    { id: "SR",  label: "SR",  color: "#B58CE0", glow: "#DCC4F5", burst: "beam",    dur: 2.2 },
-    { id: "SSR", label: "SSR", color: "#F0C24B", glow: "#FFE9A8", burst: "shatter", dur: 4.0 },
-    { id: "UR",  label: "UR",  color: "rainbow", glow: "#FFFFFF", burst: "shatter", dur: 5.5 }
-  ],
+  rarities: RARITIES,   // 固定四階,不開放使用者修改
 
   // 本次抽卡序列:{ cardId, omenLevel: 0|1|2|"auto" }
   sequence: [],
 
   flow: {
     mode: "batch",
-    pace: "std",          // quick | std | grand | custom
+    pace: "std",          // quick | std | grand
     revealK: 1,           // 卡片段秒數倍率(乘在稀有度 dur 上)
-    perCardOmen: false,   // 進階:序列裡逐張指定預兆
     stages: {
       charge:  { on: true, dur: 1.6, shape: "cardback" },
       omen:    { on: true, dur: 1.4 },
@@ -233,8 +234,11 @@ function autoOmen(rarityId){
   const i = S.rarities.findIndex(r => r.id === rarityId);
   return i <= 0 ? 0 : (i === 1 ? 1 : 2);
 }
+function rcCss(r){   // UI 用的稀有度底色:UR 給彩虹漸層
+  return r.color === "rainbow" ? "linear-gradient(90deg,#ff7aa8,#ffc86b,#8be38f,#6cc6ff,#b48cff)" : solid(r);
+}
 function rarTag(r){
-  return '<span class="rar-tag" style="--rc:' + escA(solid(r)) + '">' + esc(r.label) + "</span>";
+  return '<span class="rar-tag" style="--rc:' + escA(rcCss(r)) + '">' + esc(r.label) + "</span>";
 }
 // 縮圖照裁切範圍畫,調整卡片範圍後縮圖才會跟著變
 const thumbCv = document.createElement("canvas");
@@ -268,8 +272,7 @@ function buildTimeline(){
     const c = cardOf(e.cardId);
     if(!c) return null;
     const r = rarityOf(c.rarityId);
-    const manual = S.flow.perCardOmen && e.omenLevel !== "auto" && e.omenLevel !== undefined;
-    const lvl = manual ? clamp(+e.omenLevel, 0, 2) : autoOmen(c.rarityId);
+    const lvl = autoOmen(c.rarityId);   // 預兆一律依稀有度自動決定
     return { card: c, rar: r, lvl };
   }).filter(Boolean);
   if(!items.length) return { total: 0, segs: [], items: [] };
@@ -904,7 +907,7 @@ function rebuild(){
   $("#stageEmpty").hidden = !empty;
   $("#addAll").hidden = !S.cards.length;
   $("#paceHint").textContent = empty ? "加入卡片後會顯示影片長度"
-    : "全長約 " + TL.total.toFixed(1) + " 秒" + (S.flow.pace === "custom" ? "(目前是進階自訂秒數)" : "");
+    : "全長約 " + TL.total.toFixed(1) + " 秒";
   renderMarks();
   dirty = true;
   syncBar();
@@ -925,7 +928,6 @@ function applyPace(v){
   ["charge", "omen", "burst", "line", "summary"].forEach(k => st[k].dur = pc[k]);
   S.flow.revealK = pc.revealK;
   S.flow.pace = v;
-  $$("[data-dur]").forEach(el => el.value = S.flow.stages[el.dataset.dur].dur);
 }
 function syncBar(){
   const t = playT;
@@ -984,7 +986,7 @@ function renderCards(){
         <span class="ci-thumb" style="background-image:url('${thumbOf(c)}')"></span>
         <div class="ci-fields">
           <input type="text" class="f-name" placeholder="卡片名稱" value="${escA(c.name)}">
-          <div class="f-rar">${S.rarities.map(r => '<button type="button" data-r="' + escA(r.id) + '" class="' + (r.id === c.rarityId ? "on" : "") + '" style="--rc:' + escA(solid(r)) + '">' + esc(r.label) + "</button>").join("")}</div>
+          <div class="f-rar">${S.rarities.map(r => '<button type="button" data-r="' + escA(r.id) + '" class="' + (r.id === c.rarityId ? "on" : "") + '" style="--rc:' + escA(rcCss(r)) + '">' + esc(r.label) + "</button>").join("")}</div>
           <label class="ck"><input type="checkbox" class="f-new"${c.isNew ? " checked" : ""}> 標記 NEW</label>
         </div>
         <div class="ci-tools">
@@ -1166,9 +1168,6 @@ function renderSeq(){
   }
   box.innerHTML = S.sequence.map((e, i) => {
     const c = cardOf(e.cardId);
-    const lv = e.omenLevel === undefined ? "auto" : String(e.omenLevel);
-    const opts = [["auto", "預兆:自動"], ["0", "預兆:平常"], ["1", "預兆:期待"], ["2", "預兆:確定"]]
-      .map(o => '<option value="' + o[0] + '"' + (o[0] === lv ? " selected" : "") + ">" + o[1] + "</option>").join("");
     return `
       <div class="seq-item" data-i="${i}" data-id="${escA(e.cardId)}">
         <span class="sq-no">${i + 1}</span>
@@ -1176,7 +1175,7 @@ function renderSeq(){
         <div class="sq-body">
           <span class="sq-name">${esc(c ? (c.name || "未命名") : "(卡片已刪除)")}</span>
           ${c ? rarTag(rarityOf(c.rarityId)) : ""}
-          ${S.flow.perCardOmen ? '<select class="sq-omen">' + opts + "</select>" : ""}
+
         </div>
         <div class="sq-tools">
           <button class="up" title="上移">▲</button>
@@ -1218,62 +1217,6 @@ seqPane.addEventListener("drop", e => {
 
 /* ═══════════ 稀有度樣式 UI ═══════════ */
 const BURSTS = [["beam", "光柱 beam"], ["shatter", "碎裂 shatter"]];
-function renderRarities(){
-  $("#rarityList").innerHTML = S.rarities.map((r, i) => {
-    const isRb = r.color === "rainbow";
-    const bopts = BURSTS.map(b => '<option value="' + b[0] + '"' + (b[0] === r.burst ? " selected" : "") + ">" + b[1] + "</option>").join("");
-    return `
-      <div class="rar-row" data-i="${i}">
-        <div class="rar-r1">
-          <input type="text" class="r-id" value="${escA(r.id)}" readonly title="內部代號,不可更改">
-          <input type="text" class="r-lb" value="${escA(r.label)}" placeholder="顯示文字">
-          <button class="r-x" title="刪除">✕</button>
-        </div>
-        <div class="rar-r2">
-          <span class="cl">色<input type="color" class="r-c" value="${isRb ? "#B58CE0" : escA(r.color)}"${isRb ? " disabled" : ""}></span>
-          <label class="ck"><input type="checkbox" class="r-rb"${isRb ? " checked" : ""}> 彩虹</label>
-          <span class="cl">暈<input type="color" class="r-g" value="${escA(r.glow)}"></span>
-          <select class="r-b">${bopts}</select>
-          <input type="number" class="r-du" step="0.1" min="0.2" value="${r.dur}" title="卡片段秒數">
-        </div>
-      </div>`;
-  }).join("");
-}
-$("#rarityList").addEventListener("input", e => {
-  const row = e.target.closest(".rar-row"); if(!row) return;
-  const r = S.rarities[+row.dataset.i]; if(!r) return;
-  if(e.target.classList.contains("r-lb")) r.label = e.target.value;
-  else if(e.target.classList.contains("r-c")) r.color = e.target.value;
-  else if(e.target.classList.contains("r-g")) r.glow = e.target.value;
-  else if(e.target.classList.contains("r-du")) r.dur = Math.max(.2, +e.target.value || .2);
-  renderCards(); renderSeq(); rebuild();
-});
-$("#rarityList").addEventListener("change", e => {
-  const row = e.target.closest(".rar-row"); if(!row) return;
-  const r = S.rarities[+row.dataset.i]; if(!r) return;
-  if(e.target.classList.contains("r-b")){ r.burst = e.target.value; rebuild(); }
-  else if(e.target.classList.contains("r-rb")){
-    r.color = e.target.checked ? "rainbow" : (row.querySelector(".r-c").value || "#B58CE0");
-    renderRarities(); renderCards(); renderSeq(); rebuild();
-  }
-});
-$("#rarityList").addEventListener("click", e => {
-  if(!e.target.classList.contains("r-x")) return;
-  const row = e.target.closest(".rar-row"), i = +row.dataset.i, r = S.rarities[i];
-  if(S.rarities.length <= 1){ status("至少要保留一個稀有度"); return; }
-  const moved = S.cards.filter(c => c.rarityId === r.id);
-  S.rarities.splice(i, 1);
-  moved.forEach(c => c.rarityId = S.rarities[0].id);
-  renderRarities(); renderCards(); rebuild();
-  if(moved.length) status("已把 " + moved.length + " 張卡改成「" + S.rarities[0].label + "」");
-});
-$("#addRarity").onclick = () => {
-  let n = S.rarities.length + 1, id = "R" + n;
-  while(S.rarities.some(r => r.id === id)){ n++; id = "R" + n; }
-  S.rarities.push({ id, label: id, color: "#8FA3B8", glow: "#B9CBDC", burst: "beam", dur: 2.0 });
-  renderRarities(); renderCards(); rebuild();
-};
-
 /* ═══════════ 上傳 ═══════════ */
 async function addFiles(files){
   const list = Array.from(files || []);
@@ -1335,7 +1278,6 @@ $("#presetSeg").onclick = e => {
   const b = e.target.closest("button"); if(!b || recording) return;
   segPick($("#presetSeg"), b.dataset.v, applyPreset);
 };
-$("#seed").addEventListener("input", e => { S.seed = Math.floor(+e.target.value || 0); dirty = true; });
 $("#fps").addEventListener("change", e => S.export.fps = +e.target.value);
 $("#bgTypeSeg").onclick = e => {
   const b = e.target.closest("button"); if(!b) return;
@@ -1393,41 +1335,11 @@ $("#fontGrid").onclick = e => {
   $$("#fontGrid button").forEach(x => x.classList.toggle("on", x === b));
   loadFont(S.text.font);
 };
-$("#perCardOmen").addEventListener("change", e => {
-  S.flow.perCardOmen = e.target.checked;
-  renderSeq(); rebuild();
-});
 $("#addAll").onclick = () => {
   S.cards.forEach(c => S.sequence.push({ cardId: c.id, omenLevel: "auto" }));
   renderSeq(); rebuild();
   status("已加入 " + S.cards.length + " 張");
 };
-$$("[data-stage]").forEach(el => el.addEventListener("change", () => {
-  S.flow.stages[el.dataset.stage].on = el.checked;
-  rebuild();
-}));
-$$("[data-dur]").forEach(el => el.addEventListener("input", () => {
-  S.flow.stages[el.dataset.dur].dur = Math.max(.1, +el.value || .1);
-  S.flow.pace = "custom";
-  $$("#paceSeg button").forEach(x => x.classList.remove("on"));
-  rebuild();
-}));
-$("#revealBlurBg").addEventListener("change", e => {
-  S.flow.stages.reveal.blurBg = e.target.checked;
-  $("#revealBlurFields").hidden = !e.target.checked;
-  dirty = true;
-});
-$("#revealBlur").addEventListener("input", e => {
-  S.flow.stages.reveal.blur = +e.target.value;
-  $("#revealBlurV").textContent = e.target.value;
-  dirty = true;
-});
-$("#revealBlurDim").addEventListener("input", e => {
-  S.flow.stages.reveal.blurDim = +e.target.value;
-  $("#revealBlurDimV").textContent = e.target.value;
-  dirty = true;
-});
-
 /* 可收合面板 / 側欄 */
 $$(".panel-sec > .ph").forEach(h => h.onclick = () => {
   const p = h.parentElement;
@@ -1578,7 +1490,6 @@ async function deserialize(o){
     S.bg.imgSrc = o.bg.imgSrc || null;
     S.bg.img = S.bg.imgSrc ? await decodeImage(S.bg.imgSrc) : null;
   }
-  if(Array.isArray(o.rarities) && o.rarities.length) S.rarities = o.rarities.map(r => Object.assign({}, r));
   S.cards = [];
   let missing = 0;
   for(const c of (o.cards || [])){
@@ -1586,7 +1497,7 @@ async function deserialize(o){
     if(!img) missing++;
     S.cards.push({
       id: c.id || uid(), name: c.name || "", fileName: c.fileName || "",
-      rarityId: c.rarityId || (S.rarities[0] || FALLBACK_RARITY).id,
+      rarityId: RARITIES.some(r => r.id === c.rarityId) ? c.rarityId : "R",   // 舊檔自訂稀有度一律歸 R
       isNew: !!c.isNew, crop: Object.assign(defaultCrop(), c.crop || {}),
       // 舊格式(多句 lines)匯入時併成一段可換行的台詞
       line: c.line !== undefined ? String(c.line || "")
@@ -1599,15 +1510,13 @@ async function deserialize(o){
   if(o.flow){
     S.flow.mode = o.flow.mode === "perCard" ? "perCard" : "batch";
     Object.keys(S.flow.stages).forEach(k => { if(o.flow.stages && o.flow.stages[k]) Object.assign(S.flow.stages[k], o.flow.stages[k]); });
-    // 舊檔沒有 pace:秒數照原本的,視為自訂
-    S.flow.pace = (PACE[o.flow.pace] || o.flow.pace === "custom") ? o.flow.pace : "custom";
-    S.flow.revealK = typeof o.flow.revealK === "number" ? o.flow.revealK : 1;
-    S.flow.perCardOmen = o.flow.perCardOmen !== undefined ? !!o.flow.perCardOmen
-      : S.sequence.some(e => e.omenLevel !== "auto");
+    // 秒數不再開放自訂:舊檔一律套回節奏預設,各段全部開啟
+    Object.keys(S.flow.stages).forEach(k => S.flow.stages[k].on = true);
+    applyPace(PACE[o.flow.pace] ? o.flow.pace : "std");
   }
   if(o.export && o.export.fps) S.export.fps = o.export.fps;
   S.text.font = o.text && FONTS[o.text.font] ? o.text.font : "serif";   // 舊檔原本是明體
-  syncInputs(); renderRarities(); renderCards(); renderSeq(); rebuild();
+  syncInputs(); renderCards(); renderSeq(); rebuild();
   status(missing ? "已匯入,有 " + missing + " 張缺圖片,重新上傳同檔名即可接回" : "已匯入設定");
 }
 function download(name, blob){
@@ -1651,7 +1560,6 @@ $("#uiSeg").onclick = e => {
 /* ═══════════ 同步 UI ═══════════ */
 function syncInputs(){
   segPick($("#presetSeg"), S.canvas.preset);
-  $("#seed").value = S.seed;
   $("#fps").value = String(S.export.fps);
   segPick($("#bgTypeSeg"), S.bg.type);
   $("#bgColorField").hidden = S.bg.type !== "color";
@@ -1662,21 +1570,11 @@ function syncInputs(){
   syncBgDrop();
   segPick($("#modeSeg"), S.flow.mode);
   const rv = S.flow.stages.reveal;
-  $("#revealBlurBg").checked = rv.blurBg !== false;
-  $("#revealBlurFields").hidden = rv.blurBg === false;
-  $("#revealBlur").value = rv.blur === undefined ? 35 : rv.blur;
-  $("#revealBlurV").textContent = $("#revealBlur").value;
-  $("#revealBlurDim").value = rv.blurDim === undefined ? 46 : rv.blurDim;
-  $("#revealBlurDimV").textContent = $("#revealBlurDim").value;
   segPick($("#shapeSeg"), S.flow.stages.charge.shape);
-  if(S.flow.pace === "custom") $$("#paceSeg button").forEach(x => x.classList.remove("on"));
-  else segPick($("#paceSeg"), S.flow.pace);
+  segPick($("#paceSeg"), S.flow.pace);
   $("#modeHint").textContent = MODE_HINT[S.flow.mode];
-  $("#perCardOmen").checked = !!S.flow.perCardOmen;
   $$("#fontGrid button").forEach(x => x.classList.toggle("on", x.dataset.v === S.text.font));
   loadFont(S.text.font);
-  $$("[data-stage]").forEach(el => el.checked = !!S.flow.stages[el.dataset.stage].on);
-  $$("[data-dur]").forEach(el => el.value = S.flow.stages[el.dataset.dur].dur);
 }
 
 /* ═══════════ 啟動 ═══════════ */
@@ -1686,7 +1584,6 @@ function syncInputs(){
   segPick($("#uiSeg"), ui, v => document.body.dataset.ui = v);
   applyPreset(S.canvas.preset);
   syncInputs();
-  renderRarities();
   renderCards();
   renderSeq();
   refreshRecHint();

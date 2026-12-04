@@ -150,44 +150,6 @@
           <span>有寫台詞的卡才會播台詞</span>
           <span>抽兩張以上,最後自動顯示結果一覽</span>
         </div>
-        <details class="adv" id="advFlow">
-          <summary>進階:自訂各段秒數</summary>
-          <div class="adv-body">
-        <div class="stage-row">
-          <label class="ck"><input type="checkbox" data-stage="charge" checked> 蓄力 charge</label>
-          <input type="number" data-dur="charge" value="1.6" step="0.1" min="0.1">
-        </div>
-        <div class="stage-row">
-          <label class="ck"><input type="checkbox" data-stage="omen" checked> 預兆 omen</label>
-          <input type="number" data-dur="omen" value="1.4" step="0.1" min="0.1">
-        </div>
-        <div class="stage-row">
-          <label class="ck"><input type="checkbox" data-stage="burst" checked> 爆發 burst</label>
-          <input type="number" data-dur="burst" value="0.9" step="0.1" min="0.1">
-        </div>
-        <div class="stage-row">
-          <label class="ck"><input type="checkbox" data-stage="line" checked> 台詞 line</label>
-          <input type="number" data-dur="line" value="2.2" step="0.1" min="0.1">
-        </div>
-        <p class="hint">台詞固定顯示在畫面中央,全部卡片共用這個秒數。</p>
-        <div class="stage-row">
-          <label class="ck"><input type="checkbox" data-stage="reveal" checked> 卡片 reveal</label>
-          <input type="number" data-dur="reveal" value="2.4" step="0.1" min="0.1">
-        </div>
-        <p class="hint">卡片段的秒數優先用該張卡稀有度的 dur,沒設到才用這裡的值。</p>
-        <label class="ck" style="margin:8px 0"><input type="checkbox" id="revealBlurBg" checked> 卡片段背景用卡圖模糊</label>
-        <div class="two" id="revealBlurFields">
-          <div class="field"><label>模糊強度</label><div class="rng"><input type="range" id="revealBlur" min="0" max="80" value="35"><b id="revealBlurV">35</b></div></div>
-          <div class="field"><label>壓暗</label><div class="rng"><input type="range" id="revealBlurDim" min="0" max="90" value="46"><b id="revealBlurDimV">46</b></div></div>
-        </div>
-        <div class="stage-row">
-          <label class="ck"><input type="checkbox" data-stage="summary" checked> 一覽 summary</label>
-          <input type="number" data-dur="summary" value="3.0" step="0.1" min="0.1">
-        </div>
-            <hr>
-            <label class="ck"><input type="checkbox" id="perCardOmen"> 在序列裡逐張指定預兆(做「假歪」用)</label>
-          </div>
-        </details>
       </div></div>
 
       <div class="panel-sec"><div class="ph">畫布 <span class="chev">▾</span></div><div class="pb">
@@ -196,13 +158,9 @@
             <button data-v="9:16" class="on">9:16</button><button data-v="1:1">1:1</button><button data-v="16:9">16:9</button>
           </div>
         </div>
-        <div class="two">
-          <div class="field"><label>亂數種子</label><input type="number" id="seed" value="20260902" step="1"></div>
-          <div class="field"><label>輸出 fps</label>
-            <select id="fps"><option value="30" selected>30</option><option value="60">60</option></select>
-          </div>
+        <div class="field"><label>輸出 fps</label>
+          <select id="fps"><option value="30" selected>30</option><option value="60">60</option></select>
         </div>
-        <p class="hint">同一個種子 = 同一組粒子與裂紋,預覽與輸出永遠一致。</p>
       </div></div>
 
       <div class="panel-sec"><div class="ph">背景 <span class="chev">▾</span></div><div class="pb">
@@ -216,11 +174,6 @@
           <div class="drop" id="bgDrop"><span class="thumb"></span><span class="dtx">點擊上傳</span><button class="dx" title="移除">✕</button></div>
         </div>
         <div class="field"><label>暗角 vignette</label><div class="rng"><input type="range" id="vignette" min="0" max="100" value="60"><b id="vignetteV">0.60</b></div></div>
-      </div></div>
-
-      <div class="panel-sec"><div class="ph">稀有度樣式 <span class="chev">▾</span></div><div class="pb">
-        <div id="rarityList"></div>
-        <button class="btn full sm" id="addRarity">＋ 新增稀有度</button>
       </div></div>
 
       <div class="panel-sec"><div class="ph">輸出 <span class="chev">▾</span></div><div class="pb">
@@ -254,8 +207,8 @@
       <ol>
         <li><b>卡片庫</b>上傳圖片(可拖曳整欄放開)。每張設名稱、稀有度、是否 NEW,以及一段<b>台詞</b>(可換行)。點縮圖可調整卡片的滿版範圍。</li>
         <li>按卡片上的 <b>加入序列</b>,或把卡片拖到中間的<b>抽卡序列</b>欄,排出這次要抽到的結果。</li>
-        <li><b>預兆</b>會依稀有度自動調整;想做「假歪」,到右欄進階打開逐張指定預兆。</li>
-        <li>右欄選<b>節奏</b>(快速 / 標準 / 隆重)和<b>揭曉方式</b>就好,秒數想細調再打開「進階」。</li>
+        <li>稀有度固定四階:<b>R 藍、SR 紫、SSR 金、UR 彩虹</b>,預兆和爆發會依稀有度自動變化。</li>
+        <li>右欄選<b>節奏</b>(快速 / 標準 / 隆重)、<b>揭曉方式</b>和<b>字體</b>就好。</li>
         <li>下方時間軸可拖曳檢視任一格,滿意後按 <b>輸出影片</b>。</li>
       </ol>
       演出順序:蓄力 → 預兆 → 爆發 → 台詞 → 卡片 →(多張時)一覽。<br>
