@@ -63,6 +63,7 @@
     <div class="side-body" id="libBody">
       <button class="btn pri full" id="addCards">＋ 上傳圖片(可多選)</button>
       <p class="hint">也可以把圖片直接拖進這一欄。每張圖是一張卡,可設名稱、稀有度、台詞。</p>
+      <button class="btn full sm" id="addAll" hidden>全部加入序列 →</button>
       <hr>
       <div id="cardList"></div>
     </div>
@@ -85,11 +86,22 @@
   <section class="center">
     <div class="stage-wrap">
       <canvas id="stage" width="1080" height="1920" aria-label="抽卡演出預覽"></canvas>
+      <div class="stage-empty" id="stageEmpty">
+        <div class="se-title">三步做出抽卡影片</div>
+        <ol>
+          <li><b>上傳圖片</b>左欄,每張圖就是一張卡</li>
+          <li><b>排出要抽到的卡</b>按「加入序列」或直接拖過去</li>
+          <li><b>播放,滿意就輸出影片</b>節奏在右欄一鍵切換</li>
+        </ol>
+      </div>
     </div>
     <div class="play-bar">
       <button class="btn sm pri" id="btnPlay" title="播放 / 暫停(Space)">▶ 播放</button>
       <button class="btn sm" id="btnHome" title="回到開頭(Home)">⏮</button>
-      <input type="range" id="scrub" class="scrub" min="0" max="1000" value="0" step="1" aria-label="時間軸">
+      <div class="scrub-wrap">
+        <input type="range" id="scrub" class="scrub" min="0" max="1000" value="0" step="1" aria-label="時間軸">
+        <div class="tl-marks" id="tlMarks"></div>
+      </div>
       <span class="phase-tag" id="phaseTag">0.00 / 0.00s</span>
       <span class="phase-tag" id="stageTag" style="min-width:96px">—</span>
     </div>
@@ -104,48 +116,36 @@
     </div>
     <div class="side-body">
 
-      <div class="panel-sec"><div class="ph">畫布 <span class="chev">▾</span></div><div class="pb">
-        <div class="field"><label>比例</label>
-          <div class="seg full" id="presetSeg">
-            <button data-v="9:16" class="on">9:16</button><button data-v="1:1">1:1</button><button data-v="16:9">16:9</button>
+      <div class="panel-sec"><div class="ph">演出 <span class="chev">▾</span></div><div class="pb">
+        <div class="field"><label>節奏</label>
+          <div class="seg full" id="paceSeg">
+            <button data-v="quick">快速</button><button data-v="std" class="on">標準</button><button data-v="grand">隆重</button>
           </div>
+          <p class="hint" id="paceHint">全長約 0 秒</p>
         </div>
-        <div class="two">
-          <div class="field"><label>亂數種子</label><input type="number" id="seed" value="20260902" step="1"></div>
-          <div class="field"><label>輸出 fps</label>
-            <select id="fps"><option value="30" selected>30</option><option value="60">60</option></select>
-          </div>
-        </div>
-        <p class="hint">同一個種子 = 同一組粒子與裂紋,預覽與輸出永遠一致。</p>
-      </div></div>
-
-      <div class="panel-sec"><div class="ph">背景 <span class="chev">▾</span></div><div class="pb">
-        <div class="field"><label>類型</label>
-          <div class="seg full" id="bgTypeSeg">
-            <button data-v="color" class="on">純色</button><button data-v="image">圖片</button>
-          </div>
-        </div>
-        <div class="field" id="bgColorField"><label>底色</label><div class="row"><input type="color" id="bgColor" value="#0A0812"></div></div>
-        <div class="field" id="bgImgField" hidden><label>背景圖片</label>
-          <div class="drop" id="bgDrop"><span class="thumb"></span><span class="dtx">點擊上傳</span><button class="dx" title="移除">✕</button></div>
-        </div>
-        <div class="field"><label>暗角 vignette</label><div class="rng"><input type="range" id="vignette" min="0" max="100" value="60"><b id="vignetteV">0.60</b></div></div>
-      </div></div>
-
-      <div class="panel-sec"><div class="ph">演出流程 <span class="chev">▾</span></div><div class="pb">
-        <div class="field"><label>模式</label>
+        <div class="field"><label>揭曉方式</label>
           <div class="seg full" id="modeSeg">
-            <button data-v="batch" class="on">共用開場</button><button data-v="perCard">每張各走</button>
+            <button data-v="batch" class="on">一次揭曉</button><button data-v="perCard">逐張揭曉</button>
           </div>
-          <p class="hint" id="modeHint">共用開場:蓄力 / 預兆 / 爆發只跑一次,再依序播台詞與卡片。</p>
+          <p class="hint" id="modeHint">開場只跑一次,接著連續翻出每一張卡。</p>
         </div>
-        <hr>
+        <div class="field"><label>開場造型</label>
+          <div class="seg full" id="shapeSeg">
+            <button data-v="cardback" class="on">卡背</button><button data-v="orb">光球</button><button data-v="circle">魔法陣</button>
+          </div>
+        </div>
+        <div class="auto-note">
+          <b>這些會自動處理</b>
+          <span>稀有度越高,預兆和爆發越華麗</span>
+          <span>有寫台詞的卡才會播台詞</span>
+          <span>抽兩張以上,最後自動顯示結果一覽</span>
+        </div>
+        <details class="adv" id="advFlow">
+          <summary>進階:自訂各段秒數</summary>
+          <div class="adv-body">
         <div class="stage-row">
           <label class="ck"><input type="checkbox" data-stage="charge" checked> 蓄力 charge</label>
           <input type="number" data-dur="charge" value="1.6" step="0.1" min="0.1">
-        </div>
-        <div class="field"><label>蓄力造型</label>
-          <select id="chargeShape"><option value="cardback">卡背</option><option value="orb">光球</option><option value="circle">魔法陣</option></select>
         </div>
         <div class="stage-row">
           <label class="ck"><input type="checkbox" data-stage="omen" checked> 預兆 omen</label>
@@ -174,6 +174,38 @@
           <label class="ck"><input type="checkbox" data-stage="summary" checked> 一覽 summary</label>
           <input type="number" data-dur="summary" value="3.0" step="0.1" min="0.1">
         </div>
+            <hr>
+            <label class="ck"><input type="checkbox" id="perCardOmen"> 在序列裡逐張指定預兆(做「假歪」用)</label>
+          </div>
+        </details>
+      </div></div>
+
+      <div class="panel-sec"><div class="ph">畫布 <span class="chev">▾</span></div><div class="pb">
+        <div class="field"><label>比例</label>
+          <div class="seg full" id="presetSeg">
+            <button data-v="9:16" class="on">9:16</button><button data-v="1:1">1:1</button><button data-v="16:9">16:9</button>
+          </div>
+        </div>
+        <div class="two">
+          <div class="field"><label>亂數種子</label><input type="number" id="seed" value="20260902" step="1"></div>
+          <div class="field"><label>輸出 fps</label>
+            <select id="fps"><option value="30" selected>30</option><option value="60">60</option></select>
+          </div>
+        </div>
+        <p class="hint">同一個種子 = 同一組粒子與裂紋,預覽與輸出永遠一致。</p>
+      </div></div>
+
+      <div class="panel-sec"><div class="ph">背景 <span class="chev">▾</span></div><div class="pb">
+        <div class="field"><label>類型</label>
+          <div class="seg full" id="bgTypeSeg">
+            <button data-v="color" class="on">純色</button><button data-v="image">圖片</button>
+          </div>
+        </div>
+        <div class="field" id="bgColorField"><label>底色</label><div class="row"><input type="color" id="bgColor" value="#0A0812"></div></div>
+        <div class="field" id="bgImgField" hidden><label>背景圖片</label>
+          <div class="drop" id="bgDrop"><span class="thumb"></span><span class="dtx">點擊上傳</span><button class="dx" title="移除">✕</button></div>
+        </div>
+        <div class="field"><label>暗角 vignette</label><div class="rng"><input type="range" id="vignette" min="0" max="100" value="60"><b id="vignetteV">0.60</b></div></div>
       </div></div>
 
       <div class="panel-sec"><div class="ph">稀有度樣式 <span class="chev">▾</span></div><div class="pb">
@@ -212,8 +244,8 @@
       <ol>
         <li><b>卡片庫</b>上傳圖片(可拖曳整欄放開)。每張設名稱、稀有度、是否 NEW,以及一段<b>台詞</b>(可換行)。點縮圖可調整卡片的滿版範圍。</li>
         <li>按卡片上的 <b>加入序列</b>,或把卡片拖到中間的<b>抽卡序列</b>欄,排出這次要抽到的結果。</li>
-        <li>序列每一項可單獨指定<b>預兆等級</b>(自動 / 平常 / 期待 / 確定)。</li>
-        <li>右欄調整<b>畫布比例、種子、背景、各段開關與秒數、稀有度樣式</b>。</li>
+        <li><b>預兆</b>會依稀有度自動調整;想做「假歪」,到右欄進階打開逐張指定預兆。</li>
+        <li>右欄選<b>節奏</b>(快速 / 標準 / 隆重)和<b>揭曉方式</b>就好,秒數想細調再打開「進階」。</li>
         <li>下方時間軸可拖曳檢視任一格,滿意後按 <b>輸出影片</b>。</li>
       </ol>
       演出順序:蓄力 → 預兆 → 爆發 → 台詞 → 卡片 →(多張時)一覽。<br>
