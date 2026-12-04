@@ -114,34 +114,6 @@ function hash01(i, k){
   t = Math.imul(t ^ t >>> 13, 1274126177) >>> 0;
   return ((t ^ t >>> 16) >>> 0) / 4294967296;
 }
-/* 裂紋 / 碎片這種要一整組的,依 seed 先算好並快取 */
-let fxCache = { seed: null, cracks: [], shards: [] };
-function fx(){
-  if(fxCache.seed === S.seed) return fxCache;
-  const rnd = mulberry32(S.seed >>> 0);
-  const cracks = [];
-  const n = 8 + Math.floor(rnd() * 7);
-  for(let i = 0; i < n; i++){
-    const a0 = rnd() * Math.PI * 2, pts = [];
-    let a = a0, r = 0.02 + rnd() * .04;
-    const steps = 4 + Math.floor(rnd() * 4);
-    for(let s = 0; s < steps; s++){
-      pts.push([Math.cos(a) * r, Math.sin(a) * r]);
-      a += (rnd() - .5) * .5;
-      r += .12 + rnd() * .18;
-    }
-    cracks.push(pts);
-  }
-  const shards = [];
-  const m = 10 + Math.floor(rnd() * 5);
-  for(let i = 0; i < m; i++){
-    const a0 = (i / m) * Math.PI * 2 + rnd() * .12;
-    shards.push({ a0, a1: a0 + (Math.PI * 2 / m) * (.7 + rnd() * .5), spd: .7 + rnd() * .8, spin: (rnd() - .5) * .9 });
-  }
-  fxCache = { seed: S.seed, cracks, shards };
-  return fxCache;
-}
-
 /* ═══════════ 小工具 ═══════════ */
 function uid(){ return Math.random().toString(36).slice(2, 9); }   // 只用在建立資料,不在 render 路徑
 function clamp(v, a, b){ return v < a ? a : v > b ? b : v; }
@@ -345,210 +317,332 @@ function drawBg(W, H, extraVig){
   }
 }
 
-/* ═══════════ 段落:charge 蓄力 ═══════════ */
-function drawShape(shape, cx, cy, base, t, tint){
+/* ═══════════ 光效小工具(以太召喚風格)═══════════
+   所有發光層一律用 "lighter" 疊加,顏色越疊越亮,才有「在發光」的感覺 */
+const AETHER = "#8FD3FF";                   // 平常的以太藍
+function rarCol(rar, a, t, k){              // 稀有度色(彩虹會隨時間轉色相)
+  if(rar && rar.color === "rainbow") return "hsla(" + (((k || 0) * 47 + t * 90) % 360) + ",90%,70%," + a + ")";
+  return hexA(rar ? rar.color : AETHER, a);
+}
+function glowCol(rar, a){ return hexA(rar ? rar.glow : "#FFFFFF", a); }
+function omenRar(seg){                      // 預兆等級對應的顏色來源
+  const lv = clamp(seg.lvl || 0, 0, 2);
+  if(lv === 0) return { color: AETHER, glow: "#DDF2FF" };
+  return seg.rar || FALLBACK_RARITY;
+}
+function additive(fn){
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  fn();
+  ctx.restore();
+}
+function glowBlob(x, y, r, inner, outer){
+  const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, inner);
+  g.addColorStop(.35, outer);
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(x - r, y - r, r * 2, r * 2);
+}
+/* 以太粒子:從外圈螺旋匯聚到中心(pull 0→1 越來越靠近) */
+function aetherMotes(cx, cy, R, t, n, rar, alpha, pull){
+  const s = Math.min(S.canvas.w, S.canvas.h);
+  for(let i = 0; i < n; i++){
+    const life = (hash01(i, 11) + t * (.22 + hash01(i, 12) * .25)) % 1;   // 每顆自己循環
+    const k = 1 - Math.pow(life, 1.6) * (.55 + pull * .45);
+    const ang = hash01(i, 13) * Math.PI * 2 + life * (2.2 + hash01(i, 14) * 1.6);
+    const rad = R * (.25 + hash01(i, 15) * .9) * k + R * .06;
+    const x = cx + Math.cos(ang) * rad, y = cy + Math.sin(ang) * rad * .92;
+    const a = alpha * Math.sin(life * Math.PI) * (.45 + hash01(i, 16) * .55);
+    if(a <= .01) continue;
+    const r = s * (.004 + hash01(i, 17) * .007);
+    glowBlob(x, y, r * 5, rarCol(rar, a, t, i), rarCol(rar, a * .25, t, i));
+    ctx.fillStyle = "rgba(255,255,255," + a + ")";
+    ctx.beginPath(); ctx.arc(x, y, r * .7, 0, Math.PI * 2); ctx.fill();
+  }
+}
+/* 往上飄的光點(預兆 / 卡片周圍) */
+function risingSparks(cx, cy, w, h, t, n, rar, alpha){
+  const s = Math.min(S.canvas.w, S.canvas.h);
+  for(let i = 0; i < n; i++){
+    const life = (hash01(i, 21) + t * (.25 + hash01(i, 22) * .3)) % 1;
+    const x = cx + (hash01(i, 23) - .5) * w + Math.sin(t * 1.3 + i) * s * .01;
+    const y = cy + h / 2 - life * h;
+    const a = alpha * Math.sin(life * Math.PI);
+    const r = s * (.003 + hash01(i, 24) * .005);
+    glowBlob(x, y, r * 6, rarCol(rar, a, t, i), rarCol(rar, a * .2, t, i));
+  }
+}
+/* 魔法陣:同心圓 + 刻度 + 符文點,兩層反向旋轉 */
+function magicCircle(cx, cy, R, t, rar, alpha, tilt){
+  const s = Math.min(S.canvas.w, S.canvas.h);
   ctx.save();
   ctx.translate(cx, cy);
-  if(shape === "orb"){
-    const g = ctx.createRadialGradient(0, -base * .12, base * .06, 0, 0, base * .62);
-    g.addColorStop(0, hexA(tint, .95));
-    g.addColorStop(.55, hexA(tint, .32));
-    g.addColorStop(1, hexA(tint, 0));
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(0, 0, base * .62, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = hexA(tint, .55); ctx.lineWidth = base * .012;
-    ctx.beginPath(); ctx.arc(0, 0, base * .40, 0, Math.PI * 2); ctx.stroke();
-  } else if(shape === "circle"){
-    ctx.rotate(t * .5);
-    ctx.strokeStyle = hexA(tint, .5); ctx.lineWidth = base * .012;
-    [.34, .48, .62].forEach((r, i) => {
-      ctx.beginPath(); ctx.arc(0, 0, base * r, 0, Math.PI * 2); ctx.stroke();
-      ctx.save(); ctx.rotate(i % 2 ? -t * .8 : t * .8);
-      for(let k = 0; k < 12; k++){
-        const a = k * Math.PI / 6;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * base * r, Math.sin(a) * base * r);
-        ctx.lineTo(Math.cos(a) * base * (r + .05), Math.sin(a) * base * (r + .05));
-        ctx.stroke();
-      }
-      ctx.restore();
-    });
-  } else {
-    const w = base * .82, h = w * 1.4;
-    const g = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
-    g.addColorStop(0, "#2A2740"); g.addColorStop(1, "#15131F");
-    roundRect(-w / 2, -h / 2, w, h, w * .07);
-    ctx.fillStyle = g; ctx.fill();
-    ctx.strokeStyle = hexA(tint, .7); ctx.lineWidth = w * .018; ctx.stroke();
-    ctx.strokeStyle = hexA(tint, .35); ctx.lineWidth = w * .008;
+  ctx.scale(1, tilt || 1);
+  ctx.globalAlpha = alpha;
+  ctx.lineCap = "round";
+  const lw = s * .0028;
+  // 外環
+  ctx.strokeStyle = rarCol(rar, .9, t, 0); ctx.lineWidth = lw * 1.6;
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = lw * .8;
+  ctx.beginPath(); ctx.arc(0, 0, R * .93, 0, Math.PI * 2); ctx.stroke();
+  // 刻度環(順轉)
+  ctx.save(); ctx.rotate(t * .35);
+  for(let k = 0; k < 48; k++){
+    const a = k * Math.PI / 24, l = k % 4 === 0 ? .06 : .03;
     ctx.beginPath();
-    ctx.moveTo(0, -h * .30); ctx.lineTo(w * .22, 0); ctx.lineTo(0, h * .30); ctx.lineTo(-w * .22, 0);
+    ctx.moveTo(Math.cos(a) * R * .93, Math.sin(a) * R * .93);
+    ctx.lineTo(Math.cos(a) * R * (.93 - l), Math.sin(a) * R * (.93 - l));
+    ctx.stroke();
+  }
+  ctx.restore();
+  // 內圈六芒星(逆轉)
+  ctx.save(); ctx.rotate(-t * .5);
+  ctx.strokeStyle = rarCol(rar, .75, t, 2); ctx.lineWidth = lw;
+  for(let tri = 0; tri < 2; tri++){
+    ctx.beginPath();
+    for(let k = 0; k < 3; k++){
+      const a = tri * Math.PI / 3 + k * Math.PI * 2 / 3 - Math.PI / 2;
+      const x = Math.cos(a) * R * .62, y = Math.sin(a) * R * .62;
+      k ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
     ctx.closePath(); ctx.stroke();
   }
-  ctx.restore();
-}
-function drawParticles(cx, cy, base, t, count, color, alphaK){
-  for(let i = 0; i < count; i++){
-    const ang = i * 2.399963 + t * .8;
-    const rad = base * (.9 + Math.sin(t * 2 + i) * .12) + hash01(i, 1) * base * .55;
-    const r = base * (.012 + hash01(i, 2) * .022);
-    ctx.globalAlpha = alphaK * (.22 + hash01(i, 3) * .6);
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, r, 0, Math.PI * 2);
-    ctx.fill();
+  ctx.beginPath(); ctx.arc(0, 0, R * .62, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, R * .3, 0, Math.PI * 2); ctx.stroke();
+  // 符文點
+  for(let k = 0; k < 12; k++){
+    const a = k * Math.PI / 6 + Math.PI / 12;
+    const x = Math.cos(a) * R * .78, y = Math.sin(a) * R * .78;
+    ctx.fillStyle = rarCol(rar, .9, t, k);
+    ctx.beginPath(); ctx.arc(x, y, s * .006, 0, Math.PI * 2); ctx.fill();
   }
-  ctx.globalAlpha = 1;
-}
-function stageCharge(W, H, p, t, seg, fade){
-  const base = Math.min(W, H) * .28;
-  const sc = lerp(.6, 1, easeOutBack(clamp(p / .55, 0, 1))) * (1 + Math.sin(t * 3) * .02);
-  ctx.save();
-  ctx.globalAlpha = fade;
-  ctx.translate(W / 2, H / 2); ctx.scale(sc, sc); ctx.translate(-W / 2, -H / 2);
-  drawShape(S.flow.stages.charge.shape, W / 2, H / 2, base, t, "#C8D4E4");
   ctx.restore();
+  ctx.restore();
+}
+/* 以太水晶:FF14 風的細長八面體,內部有漸層和高光 */
+function crystal(cx, cy, h, t, rar, alpha, spin){
+  const w = h * .42;
+  const tw = Math.cos(spin || 0);           // 自轉:用寬度變化模擬
   ctx.save();
-  ctx.globalAlpha = fade;
-  drawParticles(W / 2, H / 2, base, t, 36, "#C8D4E4", fade * .8 * clamp(p / .3, 0, 1));
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = alpha;
+  const ww = w * (.55 + .45 * Math.abs(tw));
+  const faces = [
+    [[0, -h / 2], [-ww / 2, -h * .06], [0, h * .02]],
+    [[0, -h / 2], [ww / 2, -h * .06], [0, h * .02]],
+    [[0, h / 2], [-ww / 2, -h * .06], [0, h * .02]],
+    [[0, h / 2], [ww / 2, -h * .06], [0, h * .02]]
+  ];
+  const shade = [.95, .55, .65, .3];
+  faces.forEach((f, i) => {
+    const g = ctx.createLinearGradient(f[0][0], f[0][1], f[2][0], f[2][1]);
+    g.addColorStop(0, "rgba(255,255,255," + (shade[i] * .9) + ")");
+    g.addColorStop(1, rarCol(rar, shade[i], t, i));
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(f[0][0], f[0][1]); ctx.lineTo(f[1][0], f[1][1]); ctx.lineTo(f[2][0], f[2][1]); ctx.closePath(); ctx.fill();
+  });
+  ctx.strokeStyle = "rgba(255,255,255,.85)";
+  ctx.lineWidth = h * .006;
+  ctx.beginPath();
+  ctx.moveTo(0, -h / 2); ctx.lineTo(-ww / 2, -h * .06); ctx.lineTo(0, h / 2); ctx.lineTo(ww / 2, -h * .06); ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+/* 卡背:深色底 + 金色雙框 + 中央水晶紋章 */
+function cardBack(cx, cy, h, t, rar, alpha){
+  const w = h / 1.5, s = Math.min(S.canvas.w, S.canvas.h);
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.globalAlpha = alpha;
+  const g = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  g.addColorStop(0, "#1E2440"); g.addColorStop(.5, "#121528"); g.addColorStop(1, "#0B0C18");
+  roundRect(-w / 2, -h / 2, w, h, w * .06);
+  ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = rarCol(rar, .95, t, 0); ctx.lineWidth = s * .005; ctx.stroke();
+  roundRect(-w / 2 + w * .06, -h / 2 + w * .06, w * .88, h - w * .12, w * .04);
+  ctx.strokeStyle = rarCol(rar, .45, t, 1); ctx.lineWidth = s * .0022; ctx.stroke();
+  // 四角裝飾
+  ctx.fillStyle = rarCol(rar, .8, t, 2);
+  [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(d => {
+    ctx.save(); ctx.translate(d[0] * w * .38, d[1] * (h / 2 - w * .12)); ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-s * .006, -s * .006, s * .012, s * .012); ctx.restore();
+  });
+  ctx.restore();
+  crystal(cx, cy, h * .42, t, rar, alpha * .95, t * 1.2);
+}
+/* 依「開場造型」畫中心物件,三種造型共用光暈與粒子 */
+function centerPiece(cx, cy, base, t, rar, alpha, energy){
+  const shape = S.flow.stages.charge.shape;
+  additive(() => glowBlob(cx, cy, base * (1.1 + energy * .9), rarCol(rar, .35 * alpha * (.5 + energy), t, 0), rarCol(rar, .12 * alpha, t, 0)));
+  if(shape === "orb"){
+    additive(() => {
+      glowBlob(cx, cy, base * .55, "rgba(255,255,255," + alpha + ")", rarCol(rar, .7 * alpha, t, 0));
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * .8); ctx.scale(1, .32);
+      ctx.strokeStyle = rarCol(rar, .8 * alpha, t, 1); ctx.lineWidth = base * .018;
+      ctx.beginPath(); ctx.arc(0, 0, base * .62, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate(-t * .6 + 1); ctx.scale(1, .32);
+      ctx.strokeStyle = rarCol(rar, .5 * alpha, t, 2); ctx.lineWidth = base * .01;
+      ctx.beginPath(); ctx.arc(0, 0, base * .74, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    });
+  } else if(shape === "circle"){
+    additive(() => magicCircle(cx, cy, base * .95, t, rar, alpha, 1));
+    crystal(cx, cy, base * .62, t, rar, alpha, t * 1.4);
+  } else {
+    cardBack(cx, cy + Math.sin(t * 1.6) * base * .03, base * 1.25, t, rar, alpha);
+  }
+}
+
+/* ═══════════ 段落:charge 蓄力 ═══════════ */
+function stageCharge(W, H, p, t, seg, fade){
+  const base = Math.min(W, H) * .3;
+  const cx = W / 2, cy = H / 2;
+  const sc = lerp(.7, 1, easeOutBack(clamp(p / .5, 0, 1)));
+  const rar = { color: AETHER, glow: "#DDF2FF" };
+  additive(() => aetherMotes(cx, cy, Math.max(W, H) * .55, t, 70, rar, fade * .9, p));
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(sc, sc); ctx.translate(-cx, -cy);
+  centerPiece(cx, cy, base, t, rar, fade, p * .5);
   ctx.restore();
 }
 
 /* ═══════════ 段落:omen 預兆 ═══════════ */
-const OMEN = [
-  { color: "#C8D4E4", count: 24 },
-  { color: "#B58CE0", count: 48 },
-  { color: null,      count: 80 }
-];
+/* 0 平常:以太藍繼續匯聚
+   1 期待:轉成稀有度色,地面亮起魔法陣,光點上升
+   2 確定:魔法陣全開 + 光柱從上方降下 + 邊緣泛光 */
 function stageOmen(W, H, p, t, seg, fade){
   const lv = clamp(seg.lvl || 0, 0, 2);
-  const cfg = OMEN[lv];
-  const color = cfg.color || solid(seg.rar);
-  const base = Math.min(W, H) * .28;
+  const rar = omenRar(seg);
+  const base = Math.min(W, H) * .3, cx = W / 2, cy = H / 2, R = Math.max(W, H);
+  const e = easeOutCubic(p);
 
   if(lv >= 1){
-    const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * .6);
-    g.addColorStop(0, hexA(color, .26 * fade * easeOutCubic(p)));
-    g.addColorStop(1, hexA(color, 0));
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  }
-  ctx.save();
-  ctx.globalAlpha = fade;
-  drawShape(S.flow.stages.charge.shape, W / 2, H / 2, base * (1 + p * .06), t, color);
-  ctx.restore();
-  ctx.save();
-  ctx.globalAlpha = fade;
-  drawParticles(W / 2, H / 2, base, t, cfg.count, color, fade * .9);
-  ctx.restore();
-
-  if(lv >= 2){
-    // 多圈同心展開
-    ctx.save();
-    ctx.globalAlpha = fade;
-    ctx.strokeStyle = hexA(color, .5);
-    for(let k = 0; k < 3; k++){
-      const q = (p * 1.6 + k / 3) % 1;
-      ctx.globalAlpha = fade * (1 - q) * .7;
-      ctx.lineWidth = Math.min(W, H) * .006;
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, base * (.5 + q * 1.5), 0, Math.PI * 2); ctx.stroke();
-    }
-    ctx.restore();
-    // 螢幕裂紋
-    const cr = fx().cracks, R = Math.max(W, H);
-    ctx.save();
-    ctx.globalAlpha = fade * clamp((p - .25) / .3, 0, 1) * .8;
-    ctx.strokeStyle = hexA(color, .9);
-    ctx.lineWidth = Math.min(W, H) * .0035;
-    cr.forEach(pts => {
-      ctx.beginPath();
-      ctx.moveTo(W / 2, H / 2);
-      pts.forEach(pt => ctx.lineTo(W / 2 + pt[0] * R, H / 2 + pt[1] * R));
-      ctx.stroke();
+    additive(() => {
+      magicCircle(cx, cy + base * 1.05, base * (1.1 + e * .35), t, rar, fade * .8 * e, .32);
+      risingSparks(cx, cy + base * .4, W * .7, H * .7, t, lv >= 2 ? 60 : 32, rar, fade * .9);
     });
-    ctx.restore();
-    // 0.08s 白閃 ×2
-    const d = Math.max(.0001, seg.t1 - seg.t0), fw = .08 / d;
-    if((p > .34 && p < .34 + fw) || (p > .62 && p < .62 + fw)){
-      ctx.fillStyle = "rgba(255,255,255,.82)"; ctx.fillRect(0, 0, W, H);
-    }
   }
+  if(lv >= 2){
+    additive(() => {
+      // 光柱從上方降下
+      const bw = W * lerp(.04, .2, e) * (1 + Math.sin(t * 9) * .05);
+      const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(.5, rarCol(rar, .55 * fade, t, 0));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - bw, 0, bw * 2, cy + base * 1.05);
+      const g2 = ctx.createLinearGradient(cx - bw * .25, 0, cx + bw * .25, 0);
+      g2.addColorStop(0, "rgba(255,255,255,0)");
+      g2.addColorStop(.5, "rgba(255,255,255," + (.7 * fade * e) + ")");
+      g2.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g2;
+      ctx.fillRect(cx - bw * .25, 0, bw * .5, cy + base * 1.05);
+      // 畫面四周泛光
+      const v = ctx.createRadialGradient(cx, cy, Math.min(W, H) * .35, cx, cy, R * .75);
+      v.addColorStop(0, "rgba(0,0,0,0)");
+      v.addColorStop(1, rarCol(rar, .35 * fade * e, t, 3));
+      ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
+    });
+  }
+  additive(() => aetherMotes(cx, cy, R * .5, t, 50 + lv * 30, rar, fade, .6 + p * .4));
+  const pulse = 1 + Math.sin(t * (6 + lv * 4)) * .03 * (lv + 1);
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(pulse, pulse); ctx.translate(-cx, -cy);
+  centerPiece(cx, cy, base, t, rar, fade, .5 + p * .5 + lv * .3);
+  ctx.restore();
 }
 
 /* ═══════════ 段落:burst 爆發 ═══════════ */
+/* 閃白 → 衝擊波 → 放射光芒 + 光柱(beam)/ 水晶碎片(shatter) */
+function shardPath(len, wid){
+  ctx.beginPath();
+  ctx.moveTo(0, -len / 2); ctx.lineTo(wid / 2, -len * .1); ctx.lineTo(0, len / 2); ctx.lineTo(-wid / 2, -len * .1);
+  ctx.closePath();
+}
 function stageBurst(W, H, p, t, seg, fade){
   const rar = seg.rar || FALLBACK_RARITY;
-  const R = Math.max(W, H);
-  if(p < .06){ ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.fillRect(0, 0, W, H); return; }
+  const rank = Math.max(0, S.rarities.findIndex(r => r.id === rar.id));
+  const power = .55 + Math.min(rank, 3) * .22;           // 稀有度越高越強
+  const R = Math.max(W, H), s = Math.min(W, H), cx = W / 2, cy = H / 2;
+  const e = easeOutCubic(clamp(p / .7, 0, 1));
+  const out = 1 - clamp((p - .55) / .45, 0, 1);           // 後段淡出
 
-  if(rar.burst === "shatter"){
-    const f = fx();
-    const e = easeOutCubic(clamp((p - .06) / .5, 0, 1));
-    // 裂紋
-    ctx.save();
-    ctx.globalAlpha = fade * (1 - e * .6);
-    ctx.strokeStyle = paint(rar, 0, 0, W, H, t);
-    ctx.lineWidth = Math.min(W, H) * .004;
-    f.cracks.forEach(pts => {
-      ctx.beginPath(); ctx.moveTo(W / 2, H / 2);
-      pts.forEach(pt => ctx.lineTo(W / 2 + pt[0] * R, H / 2 + pt[1] * R));
-      ctx.stroke();
-    });
-    ctx.restore();
-    // 碎片向外飛散
-    ctx.save();
-    ctx.globalAlpha = fade * (1 - e);
-    f.shards.forEach((sh, i) => {
-      const mid = (sh.a0 + sh.a1) / 2, off = e * R * .55 * sh.spd;
-      ctx.save();
-      ctx.translate(W / 2 + Math.cos(mid) * off, H / 2 + Math.sin(mid) * off);
-      ctx.rotate(e * sh.spin);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(sh.a0 - mid) * R * .5, Math.sin(sh.a0 - mid) * R * .5);
-      ctx.lineTo(Math.cos(sh.a1 - mid) * R * .5, Math.sin(sh.a1 - mid) * R * .5);
-      ctx.closePath();
-      ctx.fillStyle = "rgba(14,12,22,.72)";
-      ctx.fill();
-      ctx.strokeStyle = paint(rar, -R * .3, -R * .3, R * .3, R * .3, t);
-      ctx.lineWidth = Math.min(W, H) * .003;
-      ctx.stroke();
+  additive(() => {
+    // 核心爆光
+    glowBlob(cx, cy, R * (.3 + e * .5) * power, "rgba(255,255,255," + (.95 * out) + ")", rarCol(rar, .6 * out, t, 0));
+    // 放射光芒(慢慢轉)
+    const rays = 14 + rank * 4;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * .25);
+    for(let i = 0; i < rays; i++){
+      const a = i / rays * Math.PI * 2 + hash01(i, 31) * .2;
+      const len = R * (.45 + hash01(i, 32) * .5) * (.4 + e * .6) * power;
+      const wd = s * (.012 + hash01(i, 33) * .03);
+      ctx.save(); ctx.rotate(a);
+      const g = ctx.createLinearGradient(0, 0, len, 0);
+      g.addColorStop(0, "rgba(255,255,255," + (.75 * out) + ")");
+      g.addColorStop(.3, rarCol(rar, .45 * out, t, i));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(0, -wd * .15); ctx.lineTo(len, -wd); ctx.lineTo(len, wd); ctx.lineTo(0, wd * .15); ctx.closePath(); ctx.fill();
       ctx.restore();
-    });
+    }
     ctx.restore();
-    // 底下透出的光
-    const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, R * .62 * e);
-    g.addColorStop(0, hexA(rar.glow, .85 * fade * (1 - p * .5)));
-    g.addColorStop(1, hexA(rar.glow, 0));
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    return;
-  }
+    // 衝擊波兩道
+    [0, .12].forEach((d, k) => {
+      const q = clamp((p - d) / .6, 0, 1); if(q <= 0 || q >= 1) return;
+      const rr = R * .75 * easeOutCubic(q);
+      ctx.strokeStyle = k ? rarCol(rar, .6 * (1 - q), t, 5) : "rgba(255,255,255," + (.9 * (1 - q)) + ")";
+      ctx.lineWidth = s * (.03 * (1 - q) + .004);
+      ctx.beginPath(); ctx.arc(cx, cy, rr, 0, Math.PI * 2); ctx.stroke();
+    });
 
-  // beam:光柱擴散 + 放射線
-  const e = easeOutCubic(clamp((p - .06) / .7, 0, 1));
-  ctx.save();
-  ctx.globalAlpha = fade;
-  const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, R * .7 * e);
-  g.addColorStop(0, hexA(rar.glow, .9 * (1 - p * .55)));
-  g.addColorStop(.5, hexA(solid(rar), .38 * (1 - p * .5)));
-  g.addColorStop(1, hexA(solid(rar), 0));
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-
-  const bw = lerp(W * .02, W * .34, e);
-  ctx.fillStyle = paint(rar, W / 2 - bw, 0, W / 2 + bw, 0, t);
-  ctx.globalAlpha = fade * (1 - e) * .8;
-  ctx.fillRect(W / 2 - bw / 2, 0, bw, H);
-
-  ctx.globalAlpha = fade * (1 - e * .8);
-  ctx.strokeStyle = paint(rar, 0, 0, W, H, t);
-  ctx.lineWidth = Math.min(W, H) * .004;
-  for(let i = 0; i < 12; i++){
-    const a = i * Math.PI / 6 + t * .9;
-    ctx.beginPath();
-    ctx.moveTo(W / 2 + Math.cos(a) * R * .06, H / 2 + Math.sin(a) * R * .06);
-    ctx.lineTo(W / 2 + Math.cos(a) * R * .75 * e, H / 2 + Math.sin(a) * R * .75 * e);
-    ctx.stroke();
-  }
-  ctx.restore();
+    if(rar.burst === "shatter"){
+      // 水晶碎片向外飛散
+      const n = 16 + rank * 4;
+      for(let i = 0; i < n; i++){
+        const a = hash01(i, 41) * Math.PI * 2;
+        const spd = .35 + hash01(i, 42) * .65;
+        const d = R * .62 * spd * easeOutCubic(clamp(p / .85, 0, 1));
+        const len = s * (.05 + hash01(i, 43) * .09), wid = len * .38;
+        const x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
+        const al = out * (.6 + hash01(i, 44) * .4);
+        glowBlob(x, y, len * 1.3, rarCol(rar, .35 * al, t, i), rarCol(rar, .1 * al, t, i));
+        ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2 + p * (hash01(i, 45) - .5) * 8);
+        const g = ctx.createLinearGradient(0, -len / 2, 0, len / 2);
+        g.addColorStop(0, "rgba(255,255,255," + al + ")");
+        g.addColorStop(1, rarCol(rar, al * .8, t, i));
+        ctx.fillStyle = g; shardPath(len, wid); ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      // 光柱:貫穿上下
+      const bw = W * (.08 + .22 * (1 - e)) * power;
+      const g = ctx.createLinearGradient(cx - bw, 0, cx + bw, 0);
+      g.addColorStop(0, "rgba(0,0,0,0)");
+      g.addColorStop(.5, rarCol(rar, .7 * out, t, 0));
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g; ctx.fillRect(cx - bw, 0, bw * 2, H);
+      const g2 = ctx.createLinearGradient(cx - bw * .2, 0, cx + bw * .2, 0);
+      g2.addColorStop(0, "rgba(255,255,255,0)");
+      g2.addColorStop(.5, "rgba(255,255,255," + (.85 * out) + ")");
+      g2.addColorStop(1, "rgba(255,255,255,0)");
+      ctx.fillStyle = g2; ctx.fillRect(cx - bw * .2, 0, bw * .4, H);
+    }
+    // 火花
+    for(let i = 0; i < 40 + rank * 15; i++){
+      const a = hash01(i, 51) * Math.PI * 2, d = R * (.1 + hash01(i, 52) * .6) * e;
+      const al = out * (.4 + hash01(i, 53) * .6);
+      glowBlob(cx + Math.cos(a) * d, cy + Math.sin(a) * d, s * (.008 + hash01(i, 54) * .012), "rgba(255,255,255," + al + ")", rarCol(rar, al * .4, t, i));
+    }
+  });
+  // 開頭閃白
+  // 開頭閃光:中心最亮、往外帶稀有度色,很快退掉(不用整片灰白)
+  const fl = Math.pow(1 - clamp(p / .16, 0, 1), 2);
+  if(fl > 0) additive(() => glowBlob(cx, cy, R * 1.1, "rgba(255,255,255," + fl + ")", rarCol(rar, fl * .55, t, 0)));
 }
 
 /* ═══════════ 段落:line 台詞 ═══════════ */
@@ -602,42 +696,81 @@ function stageReveal(W, H, p, t, seg, fade){
   }
 
   const ch = Math.min(H * .56, W * 1.05), cw = ch / 1.5;
-  const e = easeOutBack(clamp(p / .38, 0, 1));
-  const cy = H * .44 + (1 - clamp(p / .38, 0, 1)) * H * .12;
-  const sc = lerp(.86, 1, e);
+  const rank = Math.max(0, S.rarities.findIndex(r => r.id === rar.id));
+  const s = Math.min(W, H);
+  const pin = clamp(p / .34, 0, 1);                       // 登場進度
+  const cy = H * .44 + (1 - easeOutCubic(pin)) * H * .05;
+  const flip = Math.sin(easeOutCubic(pin) * Math.PI / 2); // 翻面:寬度 0 → 1
+  const sc = lerp(.9, 1, easeOutBack(pin));
+
+  // 卡片背後的光暈與光芒(稀有度越高越強)
+  additive(() => {
+    const breathe = 1 + Math.sin(t * 2.2) * .06;
+    glowBlob(W / 2, cy, ch * (.75 + rank * .12) * breathe, rarCol(rar, (.22 + rank * .08) * fade, t, 0), rarCol(rar, (.08 + rank * .03) * fade, t, 1));
+    if(rank >= 2){
+      ctx.save(); ctx.translate(W / 2, cy); ctx.rotate(t * .15);
+      for(let i = 0; i < 12; i++){
+        ctx.save(); ctx.rotate(i * Math.PI / 6);
+        const len = ch * 1.1, wd = s * .05;
+        const g = ctx.createLinearGradient(0, 0, len, 0);
+        g.addColorStop(0, rarCol(rar, .28 * fade, t, i));
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len, -wd); ctx.lineTo(len, wd); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    if(rank >= 1) risingSparks(W / 2, cy, cw * 1.6, ch * 1.4, t, 14 + rank * 10, rar, fade * .9);
+  });
 
   ctx.save();
   ctx.globalAlpha = fade;
   ctx.translate(W / 2, cy);
-  ctx.scale(sc, sc);
+  ctx.scale(sc * Math.max(.02, flip), sc);
 
-  // 外光暈:呼吸
-  ctx.shadowColor = hexA(rar.glow, .85);
-  ctx.shadowBlur = (Math.min(W, H) * .03) * (1 + Math.sin(t * 2.5) * .28);
   roundRect(-cw / 2, -ch / 2, cw, ch, cw * .05);
   ctx.fillStyle = "#14121C"; ctx.fill();
-  ctx.shadowBlur = 0;
 
   // 卡圖:滿版塞滿整張卡
   ctx.save();
   roundRect(-cw / 2, -ch / 2, cw, ch, cw * .05); ctx.clip();
   drawCropped(ctx, card.img, -cw / 2, -ch / 2, cw, ch, card.crop);
+  // 從光裡浮現:一開始整張是白光
+  const white = 1 - clamp((p - .12) / .3, 0, 1);
+  if(white > 0){ ctx.fillStyle = "rgba(255,255,255," + white + ")"; ctx.fillRect(-cw / 2, -ch / 2, cw, ch); }
+  // 反光掃過
+  const gp = clamp((p - .38) / .28, 0, 1);
+  if(gp > 0 && gp < 1){
+    const gx = lerp(-cw * 1.2, cw * 1.2, gp);
+    ctx.globalCompositeOperation = "lighter";
+    ctx.translate(gx, 0); ctx.rotate(.35);
+    const g = ctx.createLinearGradient(-cw * .18, 0, cw * .18, 0);
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(.5, "rgba(255,255,255,.55)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(-cw * .18, -ch, cw * .36, ch * 2);
+  }
   ctx.restore();
 
-  // 邊框
+  // 邊框:外細光 + 主框
   roundRect(-cw / 2, -ch / 2, cw, ch, cw * .05);
   ctx.strokeStyle = paint(rar, -cw / 2, -ch / 2, cw / 2, ch / 2, t);
-  ctx.lineWidth = cw * .014;
+  ctx.lineWidth = cw * .016;
+  ctx.stroke();
+  roundRect(-cw / 2 + cw * .028, -ch / 2 + cw * .028, cw - cw * .056, ch - cw * .056, cw * .035);
+  ctx.strokeStyle = "rgba(255,255,255,.35)";
+  ctx.lineWidth = cw * .004;
   ctx.stroke();
 
   // NEW 角標
-  if(card.isNew){
+  if(card.isNew && flip > .9){
     const bw = cw * .24, bh = cw * .085;
     ctx.save();
     ctx.translate(cw / 2 - bw * .58, -ch / 2 + bh * .5);
     ctx.rotate(.16);
     roundRect(-bw / 2, -bh / 2, bw, bh, bh * .3);
-    ctx.fillStyle = "#C9A227"; ctx.fill();
+    ctx.fillStyle = "#E9C34A"; ctx.fill();
     ctx.fillStyle = "#1A160B";
     ctx.font = "700 " + (bh * .62) + "px 'Noto Sans TC',sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -647,7 +780,7 @@ function stageReveal(W, H, p, t, seg, fade){
   ctx.restore();
 
   // 卡框下方:卡名 + 稀有度標籤
-  const a = clamp((p - .25) / .25, 0, 1) * fade;
+  const a = clamp((p - .3) / .22, 0, 1) * fade;
   if(a > 0){
     ctx.save();
     ctx.globalAlpha = a;
