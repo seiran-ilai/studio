@@ -1032,7 +1032,8 @@ $("#cardList").addEventListener("dragstart", e => {
   const item = e.target.closest(".card-item"); if(!item) return;
   const c = S.cards[+item.dataset.i]; if(!c) return;
   e.dataTransfer.setData("text/gacha-card", c.id);
-  e.dataTransfer.effectAllowed = "copy";
+  e.dataTransfer.setData("text/gacha-lib", item.dataset.i);
+  e.dataTransfer.effectAllowed = "copyMove";
   item.classList.add("dragging");
 });
 $("#cardList").addEventListener("dragend", e => {
@@ -1169,7 +1170,7 @@ function renderSeq(){
   box.innerHTML = S.sequence.map((e, i) => {
     const c = cardOf(e.cardId);
     return `
-      <div class="seq-item" data-i="${i}" data-id="${escA(e.cardId)}">
+      <div class="seq-item" data-i="${i}" data-id="${escA(e.cardId)}" draggable="true">
         <span class="sq-no">${i + 1}</span>
         <span class="sq-thumb" style="background-image:url('${thumbOf(c)}')"></span>
         <div class="sq-body">
@@ -1200,19 +1201,96 @@ $("#seqList").addEventListener("click", e => {
 });
 $("#seqClear").onclick = () => { S.sequence = []; renderSeq(); rebuild(); };
 
+/* ═══════════ 拖曳排序(序列 / 卡片庫共用)═══════════ */
+function hasType(e, t){ return Array.from(e.dataTransfer.types).includes(t); }
+// 依滑鼠高度算出要插在第幾個位置
+function dropIndex(list, sel, y){
+  const items = Array.from(list.querySelectorAll(sel));
+  for(let k = 0; k < items.length; k++){
+    const r = items[k].getBoundingClientRect();
+    if(y < r.top + r.height / 2) return k;
+  }
+  return items.length;
+}
+function showDropLine(list, sel, idx){
+  const items = Array.from(list.querySelectorAll(sel));
+  items.forEach((el, k) => {
+    el.classList.toggle("drop-before", k === idx);
+    el.classList.toggle("drop-after", idx === items.length && k === items.length - 1);
+  });
+}
+function clearDropLine(list, sel){
+  list.querySelectorAll(sel).forEach(el => el.classList.remove("drop-before", "drop-after"));
+}
+function moveItem(arr, from, to){
+  if(from < 0 || from >= arr.length) return false;
+  const [x] = arr.splice(from, 1);
+  arr.splice(from < to ? to - 1 : to, 0, x);
+  return true;
+}
+
+// 序列:拖曳排序,也可以把卡片庫的卡拖到指定位置
+const seqList = $("#seqList");
+seqList.addEventListener("dragstart", e => {
+  const item = e.target.closest(".seq-item"); if(!item) return;
+  e.dataTransfer.setData("text/gacha-seq", item.dataset.i);
+  e.dataTransfer.effectAllowed = "move";
+  item.classList.add("dragging");
+});
+seqList.addEventListener("dragend", e => {
+  const item = e.target.closest(".seq-item");
+  if(item) item.classList.remove("dragging");
+  clearDropLine(seqList, ".seq-item");
+});
 const seqPane = $("#sideSeq");
 seqPane.addEventListener("dragover", e => {
-  if(!Array.from(e.dataTransfer.types).includes("text/gacha-card")) return;
-  e.preventDefault(); e.dataTransfer.dropEffect = "copy";
-  seqPane.classList.add("dragover");
+  const move = hasType(e, "text/gacha-seq");
+  if(!move && !hasType(e, "text/gacha-card")) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = move ? "move" : "copy";
+  seqPane.classList.toggle("dragover", !move);
+  showDropLine(seqList, ".seq-item", dropIndex(seqList, ".seq-item", e.clientY));
 });
-seqPane.addEventListener("dragleave", () => seqPane.classList.remove("dragover"));
+seqPane.addEventListener("dragleave", e => {
+  if(seqPane.contains(e.relatedTarget)) return;
+  seqPane.classList.remove("dragover");
+  clearDropLine(seqList, ".seq-item");
+});
 seqPane.addEventListener("drop", e => {
+  const from = e.dataTransfer.getData("text/gacha-seq");
   const id = e.dataTransfer.getData("text/gacha-card");
   seqPane.classList.remove("dragover");
-  if(!id) return;
+  clearDropLine(seqList, ".seq-item");
+  if(from === "" && !id) return;
   e.preventDefault();
-  addToSeq(id);
+  const to = dropIndex(seqList, ".seq-item", e.clientY);
+  if(from !== "") moveItem(S.sequence, +from, to);
+  else S.sequence.splice(to, 0, { cardId: id, omenLevel: "auto" });
+  renderSeq(); rebuild();
+});
+
+// 卡片庫:拖曳排序
+const cardList = $("#cardList");
+// 在輸入框裡選字時不要變成拖曳
+cardList.addEventListener("mousedown", e => {
+  const item = e.target.closest(".card-item");
+  if(item) item.draggable = !e.target.closest("input,textarea,select");
+});
+cardList.addEventListener("dragover", e => {
+  if(!hasType(e, "text/gacha-lib")) return;
+  e.preventDefault(); e.dataTransfer.dropEffect = "move";
+  showDropLine(cardList, ".card-item", dropIndex(cardList, ".card-item", e.clientY));
+});
+cardList.addEventListener("dragleave", e => {
+  if(!cardList.contains(e.relatedTarget)) clearDropLine(cardList, ".card-item");
+});
+cardList.addEventListener("drop", e => {
+  const from = e.dataTransfer.getData("text/gacha-lib");
+  clearDropLine(cardList, ".card-item");
+  if(from === "") return;
+  e.preventDefault();
+  moveItem(S.cards, +from, dropIndex(cardList, ".card-item", e.clientY));
+  renderCards(); rebuild();
 });
 
 /* ═══════════ 稀有度樣式 UI ═══════════ */

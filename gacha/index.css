@@ -287,3 +287,13 @@ body[data-ui="xl"] .side{zoom:1.36}
 .font-grid button[data-v="chenyu"] b{font-size:22px}
 .font-grid button:hover{border-color:var(--line-strong)}
 .font-grid button.on{border-color:var(--accent); background:var(--accent-soft); color:var(--accent-deep)}
+
+/* 拖曳排序:插入位置提示線 */
+.seq-item{cursor:grab}
+.seq-item.dragging,.card-item.dragging{opacity:.45}
+.seq-item,.card-item{position:relative}
+.drop-before::before,.drop-after::after{content:""; position:absolute; left:4px; right:4px; height:3px; border-radius:2px; background:var(--accent); pointer-events:none}
+.seq-item.drop-before::before{top:-6px}
+.seq-item.drop-after::after{bottom:-6px}
+.card-item.drop-before::before{top:-7px}
+.card-item.drop-after::after{bottom:-7px}
