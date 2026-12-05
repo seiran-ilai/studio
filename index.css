@@ -43,7 +43,7 @@ body{
 .mast-title{font-family:var(--font-serif);font-optical-sizing:auto;font-weight:500;font-style:normal;
   font-size:clamp(30px,5.2vw,52px);line-height:1.06;letter-spacing:-.01em;color:var(--ink);}
 .mast-title .c{color:var(--accent);margin:0 .02em;}
-.mast-sub{font-family:var(--font-label);font-size:12.5px;letter-spacing:1px;
+.mast-sub{font-family:var(--font-label);font-size:12.5px;letter-spacing:.02em;
   color:var(--ink-soft);margin-top:12px;}
 
 /* ===== 分類頁籤 Tabs ===== */
