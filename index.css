@@ -1,7 +1,7 @@
 :root {
   /* 暖紙米色系（書籤頁同款）*/
   --paper:#f5f1e8; --paper-2:#efe9dc;
-  --ink:#1a1a1a; --ink-soft:#4a4742; --muted:#7a746a;
+  --ink:#1a1a1a; --ink-soft:#4a4742; --muted:#6b655c;
   --rule:#1a1a1a; --hair:#cdc6b6;
   --accent:#8a2b1e;
   /* 分類色 */
@@ -43,7 +43,7 @@ body{
 .mast-title{font-family:var(--font-serif);font-optical-sizing:auto;font-weight:500;font-style:normal;
   font-size:clamp(30px,5.2vw,52px);line-height:1.06;letter-spacing:-.01em;color:var(--ink);}
 .mast-title .c{color:var(--accent);margin:0 .02em;}
-.mast-sub{font-family:var(--font-label);font-size:12px;letter-spacing:2px;text-transform:uppercase;
+.mast-sub{font-family:var(--font-label);font-size:12.5px;letter-spacing:1px;
   color:var(--ink-soft);margin-top:12px;}
 
 /* ===== 分類頁籤 Tabs ===== */
@@ -79,7 +79,8 @@ body{
 .entry:first-child{border-top:1px dotted var(--hair);}
 .entry:nth-child(1){animation-delay:.02s;} .entry:nth-child(2){animation-delay:.07s;}
 .entry:nth-child(3){animation-delay:.12s;} .entry:nth-child(4){animation-delay:.17s;}
-.entry:nth-child(5){animation-delay:.22s;}
+.entry:nth-child(5){animation-delay:.22s;} .entry:nth-child(6){animation-delay:.27s;}
+.entry:nth-child(7){animation-delay:.32s;}
 .entry-main{display:flex;align-items:baseline;gap:14px;}
 .entry-name{font-family:var(--font-serif);font-optical-sizing:auto;font-weight:600;
   font-size:clamp(20px,2.6vw,26px);line-height:1.15;color:var(--ink);white-space:nowrap;
